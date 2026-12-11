@@ -1,0 +1,13 @@
+[project]
+name = "music-ai"
+version = "0.1.0"
+description = "Small from-scratch symbolic music model connected to Ableton Live"
+requires-python = ">=3.11"
+# Dependencies are added phase by phase, when they are actually needed.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

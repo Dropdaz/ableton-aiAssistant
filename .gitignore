@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Datos y artefactos pesados (viven en Google Drive, no en Git)
+data/raw/
+data/processed/
+*.mid
+*.midi
+*.npy
+*.pt
+checkpoints/
+runs/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Ableton
+*.als
+Backup/
+
+# Sistema
+.DS_Store
+Thumbs.db
