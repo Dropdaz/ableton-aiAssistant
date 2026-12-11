@@ -1,110 +1,124 @@
-# Proyecto: generador de música propio conectado a Ableton Live
+# Project: a home-made music generator connected to Ableton Live
 
-> Documento de especificación para trabajar con Claude Code.
-> Idioma de trabajo con el usuario: **español**. Código y comentarios técnicos: inglés o español, pero consistente.
-
----
-
-## 0. Cómo debe trabajar Claude Code en este proyecto
-
-**El objetivo principal del usuario es aprender** (IA, machine learning, LLMs, ingeniería), no solo obtener el resultado. Por tanto:
-
-1. **Trabaja fase por fase.** No avances a la siguiente fase sin que la actual funcione y el usuario la haya entendido.
-2. **Explica antes de escribir.** Antes de cada pieza importante (tokenización, bloque de atención, bucle de entrenamiento, sampling...) explica en pocas líneas qué hace y por qué.
-3. **Escribe el modelo a mano en PyTorch.** No uses `transformers`/HuggingFace para la arquitectura principal: el valor está en implementarla. Sí se pueden usar librerías para tokenización MIDI (MidiTok) y utilidades.
-4. **Código pequeño, legible y con tests mínimos.** Prefiere claridad sobre abstracción.
-5. **Nunca modifiques ni sobrescribas material del usuario en Ableton** (ver sección 7).
-6. **Verifica antes de afirmar.** Si una API de Ableton, una librería o un dataset no se ha comprobado, dilo y compruébalo antes de construir encima.
-7. **Pide confirmación** antes de descargar datasets grandes, instalar dependencias pesadas o tocar el Remote Script instalado en Ableton.
+> Specification document, written to be worked on with Claude Code.
+> Repository language (code, comments, docs, commits): **English**, since the project is meant to be open source.
+> Conversation language with the author: **Spanish**.
 
 ---
 
-## 1. Resumen del proyecto
+## 0. How Claude Code should work on this project
 
-Entrenar **desde cero un modelo de IA pequeño** que genere música simbólica (MIDI), instrumentos y automatizaciones a partir de **parámetros de control** (tonalidad, BPM, estilo, ánimo...), y que:
+**The author's main goal is to learn** (AI, machine learning, LLMs, engineering), not just to get a result. Therefore:
 
-- **Inserte directamente el resultado en el proyecto de Ableton Live abierto** en ese momento (sin exportar/importar archivos).
-- **Lea y analice el proyecto abierto** del usuario (tonalidad, acordes, densidad, dispositivos, automatización...).
-- **Modifique o amplíe material existente** de forma generativa (continuar, variar, rellenar, acompañar), siempre sin destruir el original.
-
-Solo se usan **dispositivos nativos de Ableton** (sin VST/AU de terceros).
-
-### Lo que NO es este proyecto
-
-- No usa un LLM (Claude u otro) en el producto final. El modelo es propio y entrenado por el usuario.
-- No usa un servidor MCP (el MCP sirve para que un LLM llame herramientas; aquí no hay LLM). El puente a Ableton es directo.
-- No genera audio estilo Suno. Genera **MIDI + parámetros + automatización**; el sonido lo producen los instrumentos de Ableton.
-- No depende de servicios de pago. Presupuesto: ~0 €.
+1. **Work phase by phase.** Do not move on to the next phase until the current one works and the author has understood it.
+2. **Explain before writing.** Before each important piece (tokenization, attention block, training loop, sampling...) explain in a few lines what it does and why.
+3. **Write the model by hand in PyTorch.** Do not use `transformers`/HuggingFace for the main architecture: the value is in implementing it. Libraries are fine for MIDI tokenization (MidiTok) and utilities.
+4. **Small, readable code with minimal tests.** Prefer clarity over abstraction.
+5. **Never modify or overwrite the author's material in Ableton** (see section 7).
+6. **Verify before claiming.** If an Ableton API, a library or a dataset has not been checked, say so and check it before building on top of it.
+7. **Ask for confirmation** before downloading large datasets, installing heavy dependencies or touching the Remote Script installed in Ableton.
 
 ---
 
-## 2. Restricciones y entorno del usuario
+## 1. Project summary
 
-| Aspecto | Valor |
+Train **a small AI model from scratch** that generates symbolic music (MIDI), instruments and automation from **control parameters** (key, BPM, style, mood...), and that:
+
+- **Inserts the result directly into the Ableton Live set that is currently open** (no exporting/importing files).
+- **Reads and analyzes the open set** (key, chords, density, devices, automation...).
+- **Modifies or extends existing material** generatively (continue, vary, infill, accompany), never destroying the original.
+
+Only **native Ableton devices** are used (no third-party VST/AU).
+
+### Sound goal: organic, enveloping textures
+
+Reference: the **organic, enveloping** sounds of Skrillex's recent tracks (living, warm textures with a lot of movement and space). This is a style reference, not a goal of copying specific tracks, sounds or samples.
+
+What this project can contribute (the model generates MIDI + parameters + automation, not audio):
+- **Slow, constant movement:** automation and modulation of filters, wavetable position, grain, drive, panning. "Organic" mostly means the sound is never static (phase 7).
+- **Humanization:** unquantized micro-timing, velocity and durations (ties in with hard groove).
+- **Generated patches:** parameter sets for native instruments, in layers (pad + texture + transient) (phase 5).
+- **Space:** long reverbs, delays, stereo width and automated sends.
+- **User material:** load the user's own samples (vocals, foley, field recordings) into Simpler/Sampler/Granulator and generate how they are played and modulated. Much of the organic character comes from real audio sources, which the model does not create.
+
+Candidate native devices (**verify they exist in the Live 12.2 Suite install** with the phase 5 parameter dump): Meld, Wavetable, Drift, Operator, Simpler, Sampler, Granulator III, Corpus, Resonators, Spectral Resonator, Spectral Time, Roar, Hybrid Reverb, Echo, Auto Filter, Saturator.
+
+### What this project is NOT
+
+- It does not use an LLM (Claude or any other) in the final product. The model is our own, trained by the author.
+- It does not use an MCP server (MCP lets an LLM call tools; there is no LLM here). The bridge to Ableton is direct.
+- It does not generate Suno-style audio. It generates **MIDI + parameters + automation**; the sound comes from Ableton's instruments.
+- It does not depend on paid services. Budget: ~€0.
+
+---
+
+## 2. Constraints and the author's environment
+
+| Aspect | Value |
 |---|---|
-| Ableton | **Live 12.2 Suite** (confirmado por el usuario). Max for Live: **confirmado**, aparece en el navegador de Live y sus dispositivos cargan y se ejecutan |
-| Sistema operativo | **Windows** (confirmado). Remote Scripts en la User Library de Ableton (típicamente `Documentos\Ableton\User Library\Remote Scripts`; verificar ruta real) |
-| Hardware local | Portátil con i7 e **Intel Iris Xe** (sin CUDA) |
-| Entrenamiento | **Google Colab gratuito** (GPU tipo T4, sesiones limitadas) |
-| Presupuesto | Prácticamente nulo |
-| Estilo musical inicial | **Techno** (confirmado). Subestilos: **hard groove, techno industrial y techno hipnótico**, más **electrónica experimental** (confirmado) |
+| Ableton | **Live 12.2 Suite** (confirmed). Max for Live: **confirmed**, shows up in Live's browser and its devices load and run |
+| Operating system | **Windows** (confirmed). Remote Scripts live in Ableton's User Library (typically `Documents\Ableton\User Library\Remote Scripts`; verify the real path) |
+| Local hardware | Laptop with an i7 and **Intel Iris Xe** (no CUDA) |
+| Training | **Free Google Colab** (T4-class GPU, limited sessions) |
+| Budget | Practically zero |
+| Initial musical style | **Techno** (confirmed). Substyles: **hard groove, industrial techno and hypnotic techno**, plus **experimental electronic** (confirmed) |
 
-Implicaciones:
-- Local (CPU): desarrollo, depuración con mini-modelos, tokenización, inferencia de modelos pequeños, puente a Ableton, interfaz.
-- Colab: solo entrenamientos reales. **Checkpoints frecuentes a Google Drive** (las sesiones se cortan).
-- Tamaño de modelo objetivo: **10–30M parámetros**, contexto 512–2048 tokens, mixed precision (`torch.autocast`).
+Implications:
+- Local (CPU): development, debugging with mini-models, tokenization, inference of small models, Ableton bridge, interface.
+- Colab: real training runs only. **Frequent checkpoints to Google Drive** (sessions get cut off).
+- Target model size: **10–30M parameters**, context 512–2048 tokens, mixed precision (`torch.autocast`).
 
 ---
 
-## 3. Arquitectura general
+## 3. Overall architecture
 
 ```
 ┌────────────────────┐
-│  Interfaz          │  CLI → App web local → (opcional) dispositivo Max for Live
+│  Interface         │  CLI → local web app → (optional) Max for Live device
 └─────────┬──────────┘
-          │ HTTP local
+          │ local HTTP
 ┌─────────▼──────────┐
-│  Servidor local    │  FastAPI: analizar / generar / continuar / variar / acompañar
+│  Local server      │  FastAPI: analyze / generate / continue / vary / accompany
 │  (Python)          │
-│  ├─ Modelo         │  Transformer decoder-only (PyTorch)
-│  ├─ Tokenizador    │  MidiTok + tokens de control y de sesión
-│  ├─ Decodificador  │  Tokens → eventos de sesión (determinista, sin IA)
-│  └─ Analizador     │  Tonalidad, acordes, densidad... (algoritmos clásicos)
+│  ├─ Model          │  Decoder-only Transformer (PyTorch)
+│  ├─ Tokenizer      │  MidiTok + control and session tokens
+│  ├─ Decoder        │  Tokens → session events (deterministic, no AI)
+│  └─ Analyzer       │  Key, chords, density... (classic algorithms)
 └─────────┬──────────┘
-          │ socket TCP local (loopback)
+          │ local TCP socket (loopback)
 ┌─────────▼──────────┐
-│  Remote Script     │  Python dentro de Ableton (Control Surface)
-│  (dentro de Live)  │  Accede a la Live Object Model (LOM)
+│  Remote Script     │  Python running inside Ableton (Control Surface)
+│  (inside Live)     │  Accesses the Live Object Model (LOM)
 └─────────┬──────────┘
           │
-   Proyecto de Ableton abierto
+   Open Ableton set
 ```
 
-**Principio de diseño clave:** el modelo y la lógica viven en un servidor local; las interfaces son clientes finos e intercambiables. Cambiar de CLI a web a Max for Live no debe requerir tocar el modelo.
+**Key design principle:** the model and the logic live in a local server; interfaces are thin, interchangeable clients. Moving from CLI to web to Max for Live must not require touching the model.
 
-### Remote Script y threading
+### Remote Script and threading
 
-- La API de Live **solo puede usarse desde el hilo principal** de Live. El Remote Script debe recibir órdenes en un hilo aparte (servidor de sockets) y encolarlas al hilo principal (por ejemplo con `schedule_message`). Hacerlo mal produce cuelgues o fallos aleatorios.
-- El Remote Script se instala en la carpeta *Remote Scripts* de la User Library de Ableton y se activa en *Options → Settings → Link, Tempo & MIDI → Control Surface* (en Live 12 "Preferences" se llama "Settings"). Depuración mediante el `Log.txt` de Ableton.
-- **Referencia existente:** el proyecto open source **AbletonMCP** (https://abletonmcp.com/, licencia MIT, autor Wouter Stierhout) incluye un Remote Script con comunicación por socket de loopback y cubre sesión, pistas, clips, dispositivos y automatización. Opciones: (a) estudiarlo como referencia, (b) reutilizar su Remote Script, (c) escribir uno mínimo propio. **Antes de reutilizar, leer su código, comprobar compatibilidad con la versión de Live del usuario y respetar la licencia.** Decisión por defecto: estudiarlo y reutilizar/adaptar solo lo necesario.
+- Live's API **can only be used from Live's main thread**. The Remote Script must receive commands on a separate thread (socket server) and queue them onto the main thread (for example with `schedule_message`). Getting this wrong causes hangs or random failures.
+- The Remote Script is installed in the *Remote Scripts* folder of Ableton's User Library and enabled in *Options → Settings → Link, Tempo & MIDI → Control Surface* (in Live 12 "Preferences" is called "Settings"). Debug via Ableton's `Log.txt`.
+- **Existing reference:** the open source project **AbletonMCP** (https://abletonmcp.com/, MIT license, by Wouter Stierhout) includes a Remote Script with loopback socket communication and covers session, tracks, clips, devices and automation. Options: (a) study it as a reference, (b) reuse its Remote Script, (c) write a minimal one of our own. **Before reusing it, read its code, check compatibility with the author's Live version and respect the license.** Default decision: study it and reuse/adapt only what is needed.
 
 ---
 
-## 4. Diseño del modelo
+## 4. Model design
 
-### 4.1 Representación
+### 4.1 Representation
 
-Secuencia de tokens con esta estructura:
+Token sequence with this structure:
 
 ```
-[CONTROL tokens] [SESIÓN/EVENTOS tokens] [EOS]
+[CONTROL tokens] [SESSION/EVENT tokens] [EOS]
 ```
 
-**Tokens de control (condicionamiento):** tonalidad, modo, BPM (cuantizado en rangos), estilo, ánimo, instrumento, número de compases.
+**Control tokens (conditioning):** key, mode, BPM (quantized into ranges), style, mood, instrument, number of bars.
 
-**Eventos (fase 2):** notas MIDI vía MidiTok (REMI o similar; evaluar BPE sobre tokens musicales para comprimir secuencias).
+**Events (phase 2):** MIDI notes via MidiTok (REMI or similar; evaluate BPE over musical tokens to compress sequences).
 
-**Lenguaje de sesión (fases 5–7), extensión de la secuencia con eventos como:**
+**Session language (phases 5–7), extending the sequence with events such as:**
 
 ```
 TRACK name=pad device=Wavetable
@@ -112,231 +126,231 @@ NOTE pitch=C3 pos=1.0 dur=4.0 vel=80
 AUTOMATE param=Filter_Freq points=[(bar1,0.2),(bar4,0.7),(bar8,0.3)]
 ```
 
-Un **decodificador determinista** (código normal) traduce esos eventos a llamadas del Remote Script.
+A **deterministic decoder** (plain code) translates those events into Remote Script calls.
 
-### 4.2 Arquitectura
+### 4.2 Architecture
 
-- Transformer **decoder-only** escrito a mano en PyTorch (embeddings, atención causal multi-cabeza, MLP, LayerNorm, residuales).
-- Tamaño inicial 10–30M parámetros; escalar según resultados.
-- Entrenamiento: cross-entropy next-token, AdamW, warmup + decay, mixed precision, gradient clipping, checkpoints periódicos a Drive.
-- Sampling: temperatura, top-k, top-p; probar y comparar.
+- **Decoder-only** Transformer written by hand in PyTorch (embeddings, multi-head causal attention, MLP, LayerNorm, residuals).
+- Initial size 10–30M parameters; scale according to results.
+- Training: next-token cross-entropy, AdamW, warmup + decay, mixed precision, gradient clipping, periodic checkpoints to Drive.
+- Sampling: temperature, top-k, top-p; try and compare.
 
-### 4.3 Tareas de entrenamiento para edición (fase 6)
+### 4.3 Training tasks for editing (phase 6)
 
-- **Infilling:** enmascarar compases y reconstruirlos.
-- **Continuación** de un clip dado.
-- **Variación** de un clip.
-- **Acompañamiento:** melodía → bajo / acordes / batería (pares de datos).
+- **Infilling:** mask bars and reconstruct them.
+- **Continuation** of a given clip.
+- **Variation** of a clip.
+- **Accompaniment:** melody → bass / chords / drums (paired data).
 
-### 4.4 Evaluación
+### 4.4 Evaluation
 
-- Cuantitativa: loss/perplexity en validación, métricas simples (distribución de alturas, consistencia de tonalidad, repetición, densidad rítmica).
-- Cualitativa: escuchar muestras en Ableton y llevar un registro de experimentos (qué se cambió y cómo sonó).
-- Detectar overfitting (memorización) comparando generaciones con el dataset.
+- Quantitative: validation loss/perplexity, simple metrics (pitch distribution, key consistency, repetition, rhythmic density).
+- Qualitative: listen to samples in Ableton and keep an experiment log (what changed and how it sounded).
+- Detect overfitting (memorization) by comparing generations with the dataset.
 
 ---
 
-## 5. Datos
+## 5. Data
 
-| Necesidad | Fuente candidata | Notas |
+| Need | Candidate source | Notes |
 |---|---|---|
-| Música MIDI general | Lakh MIDI, MAESTRO (piano), Nottingham (folk), otros | **Verificar licencia y condiciones de uso** de cada uno |
-| MIDI con descripciones de texto (fase 8, opcional) | Datasets tipo MidiCaps | Verificar existencia, tamaño y licencia antes de usar |
-| Automatización/efectos | Mensajes CC de archivos MIDI; **proyectos `.als` propios del usuario** (XML comprimido en gzip, contienen envolventes y dispositivos); datos **sintéticos** (rampas, LFO, barridos) | Es la parte más escasa y artesanal del proyecto |
+| General MIDI music | Lakh MIDI, MAESTRO (piano), Nottingham (folk), others | **Verify the license and terms of use** of each |
+| MIDI with text descriptions (phase 8, optional) | MidiCaps-like datasets | Verify existence, size and license before using |
+| Automation/effects | CC messages from MIDI files; **the author's own `.als` projects** (gzip-compressed XML, containing envelopes and devices); **synthetic** data (ramps, LFOs, sweeps) | The scarcest and most hand-made part of the project |
 
-Reglas:
-- Guardar el dataset **ya tokenizado** (`.npy`/`.pt`) en Drive para no repetir el preprocesado.
-- Separar train/validación/test **por pieza**, no por fragmento, para evitar fugas.
-- Documentar origen, licencia y filtros aplicados en `data/README.md`.
-
----
-
-## 6. Fases del proyecto
-
-Cada fase termina con algo que funciona y se puede probar. No pasar a la siguiente sin cumplir los criterios de aceptación.
-
-### Fase 1 — Datos y tokenización
-**Foco:** entender los datos y qué es un token musical.
-- Descargar un dataset MIDI del estilo elegido.
-- Limpiar, filtrar y tokenizar con MidiTok.
-- Análisis exploratorio: distribución de notas, duraciones, tonalidades, longitudes.
-- Guardar dataset tokenizado.
-
-**Aceptación:** dataset tokenizado reproducible con un script; informe breve con estadísticas; capaz de volver de tokens a MIDI y escucharlo.
-
-### Fase 2 — Modelo con tokens de control
-**Foco:** Transformers, entrenamiento, sampling.
-- Implementar el Transformer a mano.
-- Depurar en local con un mini-modelo y pocos datos (la loss debe bajar, debe poder sobreajustar un lote pequeño).
-- Entrenar en Colab con checkpoints a Drive.
-- Añadir tokens de control (tonalidad, BPM, estilo).
-- Script `generate.py` que produzca `.mid`.
-
-**Aceptación:** genera melodías de 8–16 compases en la tonalidad y estilo pedidos, medido con una métrica simple y a oído.
-
-### Fase 3 — Puente a Ableton (escritura)
-**Foco:** integración con el proyecto abierto.
-- Remote Script (estudiar/adaptar AbletonMCP o escribir mínimo) con servidor de sockets y gestión correcta del hilo principal.
-- Cliente Python que envíe órdenes: crear pista MIDI, crear clip, escribir notas.
-- Pequeña CLI: `generate --key Am --bpm 90 --style ambient --bars 8` → aparece un clip nuevo en el set abierto.
-- Cliente de pruebas por terminal para depurar sin el modelo.
-
-**Aceptación:** una generación aparece como clip nuevo en el proyecto abierto, sin exportar archivos, y se puede deshacer.
-
-### Fase 4 — Lectura y análisis del proyecto
-**Foco:** entender el set del usuario (sin ML pesado).
-- Lectura en vivo vía Remote Script: pistas, clips, notas, dispositivos, parámetros, tempo, selección actual.
-- Lectura offline de `.als` (gzip + XML).
-- Análisis: detección de tonalidad/escala (p. ej. perfiles de Krumhansl), acordes, densidad, rango, ritmo, resumen de dispositivos y automatización.
-- Informe en texto/JSON.
-
-**Aceptación:** `analyze` produce un informe correcto sobre un proyecto real del usuario, validado a mano.
-
-### Fase 5 — Instrumentos y dispositivos nativos
-**Foco:** diseño sonoro básico.
-- Cargar dispositivos nativos por nombre (Wavetable, Operator, Drift (comprobar que existe en 12.2 Suite), Simpler, Drum Rack; efectos: Auto Filter, EQ Eight, Compressor, Reverb, Echo, Saturator, Utility).
-- Herramienta que **vuelque todos los parámetros** de cada dispositivo (nombre, rango, valor por defecto, cuantizado o no) y construir con ese volcado un **diccionario de dispositivos** (alias, rangos útiles, función de cada parámetro). Documentación real de la versión del usuario.
-- Extender el lenguaje de sesión con `TRACK`/`DEVICE`.
-
-**Aceptación:** el modelo/decodificador crea una pista con el dispositivo elegido y notas dentro.
-
-### Fase 6 — Edición generativa sobre material existente
-**Foco:** condicionar el modelo con contenido del usuario.
-- Entrenar con tareas de infilling, continuación, variación y acompañamiento (sección 4.3).
-- Acciones del servidor: `continue`, `vary`, `fill`, `accompany`, aplicadas al clip/pista seleccionado.
-- El resultado siempre va a un **clip nuevo**.
-
-**Aceptación:** sobre un clip real del usuario, genera una continuación o variación coherente en tonalidad y ritmo.
-
-### Fase 7 — Automatización y efectos
-**Foco:** generar curvas de automatización con sentido musical.
-- Datos: sintéticos + CC de MIDI + `.als` del usuario.
-- Extender el lenguaje de sesión con `AUTOMATE`.
-- Escritura de envolventes en clips vía API.
-
-**Aceptación:** genera barridos de filtro/reverb/volumen coherentes con la música, escritos como automatización real en el clip.
-
-### Fase 8 — Interfaz y lenguaje
-**Foco:** experiencia de uso.
-- **8a. CLI** completa (ya existe desde la fase 3).
-- **8b. App web local** (FastAPI + frontend simple): selectores de control, botones de acción, informe del proyecto, lectura de la selección actual de Ableton.
-- **8c. Comandos con gramática** (`transpose track 2 +3`, `filter track 1 = 0.4`) para ediciones deterministas.
-- **8d. Palabras clave → etiquetas** con reglas ("oscuro", "lento", "en la menor").
-- **8e. (Opcional) Codificador de texto pequeño** preentrenado y congelado (tipo MiniLM, ~22M) para condicionar con frases; o clasificador de intenciones pequeño.
-- **8f. (Opcional) Dispositivo Max for Live** (el usuario tiene Suite) como capa fina que llame al servidor local.
-
-**Aceptación:** el usuario puede trabajar con el flujo completo desde la web sin tocar la terminal.
+Rules:
+- Store the dataset **already tokenized** (`.npy`/`.pt`) on Drive so preprocessing is not repeated.
+- Split train/validation/test **by piece**, not by fragment, to avoid leakage.
+- Document origin, license and filters applied in `data/README.md`.
 
 ---
 
-## 7. Seguridad de los proyectos de Ableton
+## 6. Project phases
 
-- **Nunca sobrescribir ni borrar** material existente. Toda salida va a pistas/clips **nuevos**, o a un duplicado del clip original.
-- Recomendar **guardar el set antes** de cualquier prueba; probar con proyectos de usar y tirar.
-- Validar parámetros (rangos, ids existentes) antes de llamar a la API; errores claros, no excepciones opacas.
-- Operaciones deshacibles siempre que sea posible (Ctrl+Z en Live).
-- Un modo `--dry-run` que muestre qué se haría sin tocar el proyecto.
+Each phase ends with something that works and can be tested. Do not move to the next phase without meeting the acceptance criteria.
+
+### Phase 1 — Data and tokenization
+**Focus:** understand the data and what a musical token is.
+- Download a MIDI dataset in the chosen style.
+- Clean, filter and tokenize with MidiTok.
+- Exploratory analysis: distribution of notes, durations, keys, lengths.
+- Save the tokenized dataset.
+
+**Acceptance:** tokenized dataset reproducible with a script; short report with statistics; able to go back from tokens to MIDI and listen to it.
+
+### Phase 2 — Model with control tokens
+**Focus:** Transformers, training, sampling.
+- Implement the Transformer by hand.
+- Debug locally with a mini-model and little data (the loss must go down; it must be able to overfit a small batch).
+- Train on Colab with checkpoints to Drive.
+- Add control tokens (key, BPM, style).
+- A `generate.py` script that produces `.mid` files.
+
+**Acceptance:** generates 8–16 bar patterns in the requested key and style, measured with a simple metric and by ear.
+
+### Phase 3 — Ableton bridge (writing)
+**Focus:** integration with the open set.
+- Remote Script (study/adapt AbletonMCP or write a minimal one) with a socket server and correct main-thread handling.
+- Python client that sends commands: create MIDI track, create clip, write notes.
+- Small CLI: `generate --key Am --bpm 130 --style hypnotic --bars 8` → a new clip appears in the open set.
+- Terminal test client to debug without the model.
+
+**Acceptance:** a generation shows up as a new clip in the open set, without exporting files, and can be undone.
+
+### Phase 4 — Reading and analyzing the set
+**Focus:** understand the user's set (no heavy ML).
+- Live reading via the Remote Script: tracks, clips, notes, devices, parameters, tempo, current selection.
+- Offline reading of `.als` files (gzip + XML).
+- Analysis: key/scale detection (e.g. Krumhansl profiles), chords, density, range, rhythm, summary of devices and automation.
+- Text/JSON report.
+
+**Acceptance:** `analyze` produces a correct report on a real set of the author's, validated by hand.
+
+### Phase 5 — Native instruments and devices
+**Focus:** basic sound design.
+- Load native devices by name (Wavetable, Operator, Drift (check it exists in 12.2 Suite), Simpler, Drum Rack; effects: Auto Filter, EQ Eight, Compressor, Reverb, Echo, Saturator, Utility). For the organic sound goal (section 1), add Meld, Granulator III, Corpus, Spectral Resonator, Roar and Hybrid Reverb, checking first that they are installed.
+- A tool that **dumps every parameter** of each device (name, range, default value, quantized or not), and use that dump to build a **device dictionary** (aliases, useful ranges, what each parameter does). Real documentation for the installed version.
+- Extend the session language with `TRACK`/`DEVICE`.
+
+**Acceptance:** the model/decoder creates a track with the chosen device and notes inside it.
+
+### Phase 6 — Generative editing of existing material
+**Focus:** condition the model on the user's content.
+- Train with infilling, continuation, variation and accompaniment tasks (section 4.3).
+- Server actions: `continue`, `vary`, `fill`, `accompany`, applied to the selected clip/track.
+- The result always goes to a **new clip**.
+
+**Acceptance:** on a real clip, generates a continuation or variation coherent in key and rhythm.
+
+### Phase 7 — Automation and effects
+**Focus:** generate musically meaningful automation curves.
+- Data: synthetic + MIDI CC + the author's `.als` files.
+- Extend the session language with `AUTOMATE`.
+- Write envelopes into clips via the API.
+
+**Acceptance:** generates filter/reverb/volume sweeps coherent with the music, written as real clip automation.
+
+### Phase 8 — Interface and language
+**Focus:** user experience.
+- **8a. Full CLI** (exists since phase 3).
+- **8b. Local web app** (FastAPI + simple frontend): control selectors, action buttons, set report, reading Ableton's current selection.
+- **8c. Grammar-based commands** (`transpose track 2 +3`, `filter track 1 = 0.4`) for deterministic edits.
+- **8d. Keywords → tags** with rules ("dark", "slow", "in A minor").
+- **8e. (Optional) Small text encoder**, pretrained and frozen (MiniLM-like, ~22M), to condition on phrases; or a small intent classifier.
+- **8f. (Optional) Max for Live device** (Suite is available) as a thin layer calling the local server.
+
+**Acceptance:** the full workflow can be used from the web app without touching the terminal.
 
 ---
 
-## 8. Estructura de repositorio propuesta
+## 7. Safety of Ableton sets
+
+- **Never overwrite or delete** existing material. All output goes to **new** tracks/clips, or to a duplicate of the original clip.
+- Recommend **saving the set first** before any test; test on throwaway sets.
+- Validate parameters (ranges, existing ids) before calling the API; clear errors, not opaque exceptions.
+- Operations undoable whenever possible (Ctrl+Z in Live).
+- A `--dry-run` mode that shows what would be done without touching the set.
+
+---
+
+## 8. Proposed repository layout
 
 ```
 music-ai/
 ├── README.md
-├── PROJECT_SPEC.md          # este documento
+├── PROJECT_SPEC.md          # this document
 ├── pyproject.toml
 ├── data/
-│   ├── README.md            # orígenes, licencias, filtros
+│   ├── README.md            # sources, licenses, filters
 │   ├── download.py
-│   ├── tokenize_midi.py     # no "tokenize.py": choca con el módulo estándar
+│   ├── tokenize_midi.py     # not "tokenize.py": it would shadow the stdlib module
 │   └── explore.ipynb
 ├── model/
-│   ├── transformer.py       # arquitectura a mano
+│   ├── transformer.py       # hand-written architecture
 │   ├── dataset.py
 │   └── sampling.py
-├── train.py                 # bucle de entrenamiento con checkpoints
+├── train.py                 # training loop with checkpoints
 ├── generate.py              # tokens → .mid
 ├── session/
-│   ├── language.py          # definición del lenguaje de sesión
-│   └── decoder.py           # eventos → órdenes de Ableton
+│   ├── language.py          # session language definition
+│   └── decoder.py           # events → Ableton commands
 ├── analysis/
 │   ├── key_detection.py
 │   ├── chords.py
 │   └── als_parser.py
 ├── ableton/
-│   ├── remote_script/       # corre dentro de Live
-│   ├── client.py            # cliente de sockets
-│   └── dev_console.py       # cliente de pruebas por terminal
+│   ├── remote_script/       # runs inside Live
+│   ├── client.py            # socket client
+│   └── dev_console.py       # terminal test client
 ├── server/
 │   └── app.py               # FastAPI
 ├── ui/
-│   └── web/                 # fase 8b
+│   └── web/                 # phase 8b
 ├── notebooks/
-│   └── colab_train.ipynb    # solo lanzador: clona el repo y ejecuta train.py
+│   └── colab_train.ipynb    # launcher only: clones the repo and runs train.py
 ├── tests/
 └── experiments/
-    └── LOG.md               # registro de experimentos
+    └── LOG.md               # experiment log
 ```
 
-Convenciones:
-- El código vive en Git; el notebook de Colab solo **clona el repo y lanza** `train.py`.
-- Cada experimento se anota en `experiments/LOG.md` (configuración, loss, impresión al escuchar).
+Conventions:
+- Code lives in Git; the Colab notebook only **clones the repo and launches** `train.py`.
+- Every experiment is recorded in `experiments/LOG.md` (configuration, loss, listening notes).
 
 ---
 
-## 9. Riesgos y mitigaciones
+## 9. Risks and mitigations
 
-| Riesgo | Impacto | Mitigación |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| Hilo principal de Live mal gestionado | Cuelgues/fallos aleatorios | Cola + `schedule_message`; cliente de pruebas; estudiar AbletonMCP |
-| Parámetros de dispositivos con nombres técnicos | El modelo/decodificador no sabe qué mover | Volcado automático + diccionario curado (fase 5) |
-| Pocos datos de automatización | Fase 7 débil | Datos sintéticos + CC + `.als` propios; empezar por casos simples |
-| Colab corta sesiones | Pérdida de entrenamiento | Checkpoints cada pocos minutos, reanudación |
-| Deriva a largo plazo en generación | Música incoherente | Contexto más largo, mejor tokenización, generación por secciones |
-| Daño a proyectos reales | Pérdida de trabajo | Sección 7 |
-| Compatibilidad entre versiones de Live | El script no funciona | Confirmar versión del usuario; probar en un set vacío primero |
-| Licencias de datasets | Problemas legales | Documentar y verificar cada dataset |
-| Scope creep | Proyecto nunca terminado | Respetar criterios de aceptación; cada fase entrega algo usable |
+| Live's main thread mishandled | Hangs/random failures | Queue + `schedule_message`; test client; study AbletonMCP |
+| Device parameters with technical names | The model/decoder doesn't know what to move | Automatic dump + curated dictionary (phase 5) |
+| Little automation data | Weak phase 7 | Synthetic data + CC + own `.als` files; start with simple cases |
+| Colab cuts sessions | Lost training | Checkpoints every few minutes, resumable training |
+| Long-range drift in generation | Incoherent music | Longer context, better tokenization, section-by-section generation |
+| Damage to real sets | Lost work | Section 7 |
+| Compatibility across Live versions | Script doesn't work | Confirm the installed version; test on an empty set first |
+| Dataset licenses | Legal problems | Document and verify every dataset |
+| Scope creep | Project never finished | Respect acceptance criteria; every phase delivers something usable |
 
 ---
 
-## 10. Decisiones pendientes (preguntar al usuario antes de la fase indicada)
+## 10. Open decisions (ask the author before the indicated phase)
 
-1. ~~Estilo musical inicial~~ → **resuelto: techno**, subestilos **hard groove, industrial e hipnótico**, más **electrónica experimental**. Pendiente: confirmar con qué **pista única** se empieza antes de pasar a multipista. Recomendación: empezar por **patrones de batería (kick, hi-hat, percusión)**, que son el núcleo de los tres subestilos de techno, y añadir la **línea de bajo** después.
+1. ~~Initial musical style~~ → **resolved: techno**, substyles **hard groove, industrial and hypnotic**, plus **experimental electronic**. First single track: **drums** (kick, hi-hats, percussion), the core of all three techno substyles; the **bassline** comes next, then multitrack.
 
-> **Implicaciones de los subestilos elegidos:**
-> - **Hard groove:** muy percusivo (congas, bongos, claps, rides), patrones en bucle con *swing* y ghost notes, ~135–145 BPM. Conviene conservar la **micro-temporización y la velocidad** (no cuantizar del todo) porque el groove está ahí.
-> - **Industrial:** bombos distorsionados, ruido y texturas metálicas, ~130–150 BPM. Gran parte del carácter es **timbre** (Saturator, Auto Filter, Reverb): pesa más en las fases 5 y 7 que en las notas.
-> - **Hipnótico:** bucles muy repetitivos con evolución lenta y sutil, ~125–135 BPM. Ideal para un modelo pequeño; el interés está en la **variación mínima a lo largo de muchos compases** y en la automatización.
-> - **Electrónica experimental:** ritmos irregulares, compases no 4/4, poca rejilla. Es la más difícil de modelar y de encontrar en MIDI: **dejarla para después** de que el modelo funcione con techno, o tratarla como un token de estilo con pocos datos.
-> - Rango de BPM del token de control: ~120–150 cubre los tres subestilos de techno; el experimental puede necesitar rangos aparte.
+> **Implications of the chosen substyles:**
+> - **Hard groove:** very percussive (congas, bongos, claps, rides), looped patterns with *swing* and ghost notes, ~135–145 BPM. Keep **micro-timing and velocity** (don't fully quantize) because the groove lives there.
+> - **Industrial:** distorted kicks, noise and metallic textures, ~130–150 BPM. Much of the character is **timbre** (Saturator, Auto Filter, Reverb): it weighs more on phases 5 and 7 than on the notes.
+> - **Hypnotic:** very repetitive loops with slow, subtle evolution, ~125–135 BPM. Ideal for a small model; the interest lies in **minimal variation across many bars** and in automation.
+> - **Experimental electronic:** irregular rhythms, non-4/4 meters, little grid. The hardest to model and to find as MIDI: **leave it for later**, once the model works on techno, or treat it as a style token with little data.
+> - BPM control-token range: ~120–150 covers the three techno substyles; experimental may need separate ranges.
 
-> **Implicaciones específicas del techno (tener en cuenta en las fases 1–2 y 7):**
-> - Tempo típico estrecho (aprox. 120–150 BPM, según subestilo): el token de BPM puede tener pocos rangos y la rejilla rítmica es muy regular (principalmente 16avos, compás 4/4).
-> - La **batería y el ritmo** son el núcleo: bombo a cuatro tiempos, hi-hats, percusión. Los patrones son cortos (1–4 compases) y se repiten, así que los modelos pequeños los aprenden bien.
-> - El **bajo** suele ser una línea repetitiva de pocas notas y la melodía armónica es mínima, lo que reduce la complejidad de la tokenización.
-> - Gran parte del interés musical está en la **evolución del timbre y la automatización** (filtros, resonancia, reverb, delays, volumen por sección), que encaja directamente con la fase 7.
-> - Los datasets MIDI de techno son escasos y de calidad irregular (muchos son loops sueltos o transcripciones). Hay que **buscar fuentes con género** o curar manualmente un subconjunto, verificando licencias; no asumir que existe un dataset grande y limpio. Plantear también **datos sintéticos** (generar patrones con reglas y variaciones) como complemento válido.
-> - Para estructura, considerar tokens de sección típicos del techno (intro, build-up, drop, breakdown, outro) en fases posteriores.
+> **Techno-specific implications (keep in mind in phases 1–2 and 7):**
+> - Narrow typical tempo (roughly 120–150 BPM depending on substyle): the BPM token can have few ranges and the rhythmic grid is very regular (mostly 16ths, 4/4).
+> - **Drums and rhythm** are the core: four-on-the-floor kick, hi-hats, percussion. Patterns are short (1–4 bars) and repeat, so small models learn them well.
+> - The **bass** is usually a repetitive line of few notes and harmonic melody is minimal, which reduces tokenization complexity.
+> - Much of the musical interest is in **timbre evolution and automation** (filters, resonance, reverb, delays, volume per section), which maps directly onto phase 7.
+> - Techno MIDI datasets are scarce and of uneven quality (many are loose loops or transcriptions). **Look for sources with genre labels** or hand-curate a subset, checking licenses; don't assume a large, clean dataset exists. **Synthetic data** (rule-generated patterns with variations) is a valid complement.
+> - For structure, consider typical techno section tokens (intro, build-up, drop, breakdown, outro) in later phases.
 
-> **Implicaciones de elegir electrónica (tener en cuenta en las fases 1–2):**
-> - La electrónica es **multipista por naturaleza** (batería, bajo, acordes, lead). Eso exige tokenización multipista (comprobar qué esquemas ofrece MidiTok para ello) y secuencias más largas que una melodía de piano.
-> - Gran parte de su carácter está en la **batería y el ritmo** (percusión en el canal 10 de MIDI, patrones repetitivos) y en el **diseño sonoro/automatización**, que es justo lo que busca el proyecto.
-> - Los datasets MIDI de electrónica suelen ser **menos limpios** que los de piano o clásica, y los grandes (p. ej. Lakh MIDI) **no traen etiquetas de género fiables**: habrá que filtrar, etiquetar o usar fuentes con género (verificar disponibilidad y licencia). Es probable que haga falta curar un subconjunto.
-> - Ventaja: la música electrónica es muy **repetitiva y estructurada en bucles**, lo que facilita que un modelo pequeño produzca resultados coherentes.
-2. ~~Versión de Live y sistema operativo~~ → **resuelto: Live 12.2 Suite en Windows.** Max for Live también confirmado. Pendiente solo: comprobar qué dispositivos nativos incluye esta versión.
-3. **Reutilizar el Remote Script de AbletonMCP o escribir uno propio mínimo** → antes de la fase 3. Nota: la web de AbletonMCP indica que está validado en Live 12.4.16 y que soporta Live 11 y 12; **comprobar en 12.2** (algunas funciones, como el soporte de VST/AU, son de 12.3/12.4 y no afectan a este proyecto, que usa solo dispositivos nativos).
-4. **Vocabulario de tokens de control** (qué estilos y ánimos) → durante la fase 2.
-5. **Qué dispositivos nativos priorizar** según la edición/versión instalada → antes de la fase 5.
+> **Implications of electronic music in general (keep in mind in phases 1–2):**
+> - Electronic music is **multitrack by nature** (drums, bass, chords, lead). That requires multitrack tokenization (check which schemes MidiTok offers) and longer sequences than a piano melody.
+> - Much of its character is in **drums and rhythm** (percussion on MIDI channel 10, repetitive patterns) and in **sound design/automation**, which is exactly what this project is after.
+> - Electronic MIDI datasets tend to be **less clean** than piano or classical ones, and the big ones (e.g. Lakh MIDI) **lack reliable genre labels**: filter, label, or use sources with genre (check availability and license). Curating a subset will probably be needed.
+> - Upside: electronic music is very **repetitive and loop-based**, which helps a small model produce coherent results.
+2. ~~Live version and OS~~ → **resolved: Live 12.2 Suite on Windows.** Max for Live also confirmed. Still pending: check which native devices this version includes.
+3. **Reuse the AbletonMCP Remote Script or write a minimal one** → before phase 3. Note: the AbletonMCP site says it is validated on Live 12.4.16 and supports Live 11 and 12; **test it on 12.2** (some features, like VST/AU support, are 12.3/12.4-only and don't affect this project, which uses native devices only).
+4. **Control-token vocabulary** (which styles and moods) → during phase 2.
+5. **Which native devices to prioritize** given the installed edition/version → before phase 5.
 
 ---
 
-## 11. Primer paso concreto
+## 11. First concrete step
 
-Fase 1, sin GPU y sin tocar Ableton:
-1. Acotar con el usuario el subestilo de techno y empezar por una sola pista (patrón de batería o línea de bajo).
-2. Crear el repositorio con la estructura de la sección 8.
-3. Elegir y descargar un dataset MIDI (verificando licencia).
-4. Tokenizar con MidiTok y hacer el análisis exploratorio.
-5. Comprobar el viaje de ida y vuelta: MIDI → tokens → MIDI, y escucharlo.
+Phase 1, no GPU and no Ableton:
+1. ~~Narrow down the techno substyle and start with a single track~~ → done (hard groove / industrial / hypnotic; drums first).
+2. ~~Create the repository with the layout from section 8~~ → done.
+3. Choose and download a MIDI dataset (checking its license). Candidates in `data/README.md`.
+4. Tokenize with MidiTok and do the exploratory analysis.
+5. Check the round trip: MIDI → tokens → MIDI, and listen to it.

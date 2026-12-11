@@ -1,14 +1,14 @@
-# Registro de experimentos
+# Experiment log
 
-Una entrada por experimento: fecha, qué se cambió, configuración, resultados (loss) e impresión al escuchar.
+One entry per experiment: date, what changed, configuration, results (loss) and listening notes.
 
 ---
 
-<!-- Plantilla
-## AAAA-MM-DD — título corto
-- **Cambio:**
-- **Configuración:**
-- **Resultados:**
-- **Escucha:**
-- **Conclusión / siguiente paso:**
+<!-- Template
+## YYYY-MM-DD — short title
+- **Change:**
+- **Configuration:**
+- **Results:**
+- **Listening:**
+- **Conclusion / next step:**
 -->

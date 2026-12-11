@@ -1,27 +1,27 @@
-# Datos
+# Data
 
-Registro de cada dataset usado: origen, licencia, filtros aplicados y estadísticas.
-Los archivos (MIDI en bruto y tokenizados) **no se suben a Git**: viven en `data/raw/`, `data/processed/` y en Google Drive.
+Record of every dataset used: source, license, filters applied and statistics.
+The files themselves (raw MIDI and tokenized data) are **not committed to Git**: they live in `data/raw/`, `data/processed/` and on Google Drive.
 
 ## Datasets
 
-| Nombre | URL | Licencia | Uso permitido | Tamaño | Estado |
+| Name | URL | License | Allowed use | Size | Status |
 |---|---|---|---|---|---|
-| Groove MIDI Dataset (GMD) | https://magenta.tensorflow.org/datasets/groove | CC BY 4.0 (Google LLC) | Sí, con atribución | 1.150 MIDI, ~22.000 compases | Candidato principal (no descargado) |
-| Off the Beaten Track (subconjunto Techno) | https://arxiv.org/abs/1804.09808 | **Sin verificar** | ? | 484 patrones techno | Revisar licencia y disponibilidad |
-| WaivOps EDM-TECH (Patchbanks) | https://zenodo.org/records/17584890 | CC BY 4.0 | Sí, con atribución | 11.270 loops | **Solo audio WAV + JSON**, sin MIDI: descartado por ahora |
-| Tegridy MIDI Dataset | https://github.com/asigalov61/Tegridy-MIDI-Dataset | CC BY-NC-SA | Solo no comercial | — | Descartado por ahora |
-| Patrones sintéticos propios | (generados por reglas) | Propios | Sí | Ilimitado | Por diseñar en fase 1 |
+| Groove MIDI Dataset (GMD) | https://magenta.tensorflow.org/datasets/groove | CC BY 4.0 (Google LLC) | Yes, with attribution | 1,150 MIDI files, ~22,000 bars | Main candidate (not downloaded) |
+| Off the Beaten Track (Techno subset) | https://arxiv.org/abs/1804.09808 | **Not verified** | ? | 484 techno patterns | Check license and availability |
+| WaivOps EDM-TECH (Patchbanks) | https://zenodo.org/records/17584890 | CC BY 4.0 | Yes, with attribution | 11,270 loops | **Audio only (WAV + JSON)**, no MIDI: set aside for now |
+| Tegridy MIDI Dataset | https://github.com/asigalov61/Tegridy-MIDI-Dataset | CC BY-NC-SA | Non-commercial only | — | Set aside for now |
+| Own synthetic patterns | (rule-generated) | Own | Yes | Unlimited | To be designed in phase 1 |
 
-Notas:
-- GMD es batería tocada por humanos (rock, funk, latin, jazz...), **no techno**, pero conserva velocity y micro-timing reales: útil para aprender *groove* (hard groove) y como preentrenamiento.
-- No existe (o no se ha encontrado) un dataset MIDI de techno grande, abierto y etiquetado. El techno se cubrirá con patrones sintéticos y, si su licencia lo permite, con el subconjunto de Off the Beaten Track.
+Notes:
+- GMD is human-played drumming (rock, funk, latin, jazz...), **not techno**, but it keeps real velocity and micro-timing: useful to learn *groove* (hard groove) and for pretraining.
+- No large, open, genre-labeled techno MIDI dataset has been found. Techno will be covered with synthetic patterns and, if its license allows, the Off the Beaten Track subset.
 
-## Filtros aplicados
+## Filters applied
 
-_(pendiente)_
+_(pending)_
 
 ## Scripts
 
-- `download.py` — descarga reproducible.
-- `tokenize_midi.py` — limpieza, filtrado y tokenización con MidiTok. (No se llama `tokenize.py` para no chocar con el módulo `tokenize` de la biblioteca estándar.)
+- `download.py` — reproducible download.
+- `tokenize_midi.py` — cleaning, filtering and tokenization with MidiTok. (Not called `tokenize.py` so it doesn't shadow the standard library `tokenize` module.)

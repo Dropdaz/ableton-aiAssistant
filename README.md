@@ -1,22 +1,27 @@
-# music-ai
+# ableton-aiAssistant
 
-Generador de música simbólica (MIDI + automatización) entrenado desde cero y conectado a Ableton Live 12.2.
-Estilo inicial: techno (hard groove, industrial, hipnótico) y electrónica experimental. Primera pista: batería.
+A small symbolic music model (MIDI + device parameters + automation), trained from scratch and connected directly to Ableton Live 12.
+Initial focus: techno (hard groove, industrial, hypnotic) and experimental electronic, starting with drums.
 
-La especificación completa está en [PROJECT_SPEC.md](PROJECT_SPEC.md).
+This is a learning project: the Transformer is written by hand in PyTorch, no pretrained LLMs involved.
+The full specification is in [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
-## Estado
+## Status
 
-- [ ] Fase 1 — Datos y tokenización (en curso)
-- [ ] Fase 2 — Modelo con tokens de control
-- [ ] Fase 3 — Puente a Ableton (escritura)
-- [ ] Fase 4 — Lectura y análisis del proyecto
-- [ ] Fase 5 — Instrumentos y dispositivos nativos
-- [ ] Fase 6 — Edición generativa
-- [ ] Fase 7 — Automatización y efectos
-- [ ] Fase 8 — Interfaz y lenguaje
+- [ ] Phase 1 — Data and tokenization (in progress)
+- [ ] Phase 2 — Model with control tokens
+- [ ] Phase 3 — Ableton bridge (writing)
+- [ ] Phase 4 — Reading and analyzing the set
+- [ ] Phase 5 — Native instruments and devices
+- [ ] Phase 6 — Generative editing
+- [ ] Phase 7 — Automation and effects
+- [ ] Phase 8 — Interface and language
 
-## Entorno
+## Setup
 
-- Python 3.13 (Windows: usar `py` en lugar de `python`).
-- Crear entorno virtual: `py -m venv .venv` y activarlo con `.venv\Scripts\Activate.ps1`.
+- Python 3.11+ (developed on 3.13; on Windows use `py` instead of `python`).
+- Create a virtual environment: `py -m venv .venv`, then activate it with `.venv\Scripts\Activate.ps1`.
+
+## License
+
+[MIT](LICENSE). Datasets keep their own licenses; see [data/README.md](data/README.md).
