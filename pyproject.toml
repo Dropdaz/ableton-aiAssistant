@@ -4,10 +4,14 @@ version = "0.1.0"
 description = "Small from-scratch symbolic music model connected to Ableton Live"
 requires-python = ">=3.11"
 # Dependencies are added phase by phase, when they are actually needed.
-dependencies = []
+dependencies = [
+    "miditok>=3.1",  # MIDI tokenization (phase 1)
+    "torch>=2.6",    # model and training (phase 2)
+]
 
 [project.optional-dependencies]
 dev = ["pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

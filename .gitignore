@@ -5,7 +5,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Datos y artefactos pesados (viven en Google Drive, no en Git)
+# Data and heavy artifacts (they live on Google Drive, not in Git)
 data/raw/
 data/processed/
 *.mid
@@ -22,6 +22,9 @@ runs/
 *.als
 Backup/
 
-# Sistema
+# OS
 .DS_Store
 Thumbs.db
+
+# Generated samples
+generated/
