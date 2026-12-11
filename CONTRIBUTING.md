@@ -4,10 +4,11 @@ Thanks for your interest in this project. This document explains how the project
 
 ## Goals and philosophy
 
-The project trains a small music model from scratch and connects it to Ableton Live (see [README.md](README.md) and [PROJECT_SPEC.md](PROJECT_SPEC.md)). It is a **learning-first** project, which shapes how code is written:
+The project fine-tunes a pretrained music model and connects it to Ableton Live (see [README.md](README.md) and [PROJECT_SPEC.md](PROJECT_SPEC.md)). The goal is the most capable tool possible on a ~€0 budget, which shapes how code is written:
 
-- **Explain before writing.** Every important piece (tokenization, attention, training loop, sampling...) should come with a short explanation of what it does and why: in the docstring, in the pull request, or both.
-- **Hand-written core model.** The Transformer is implemented directly in PyTorch. Please do not replace it with HuggingFace `transformers` or similar. Libraries are fine for MIDI tokenization (MidiTok) and utilities.
+- **Use the best building blocks.** Pretrained models, Hugging Face `transformers` and established libraries are welcome, as long as their licenses are GPL-3.0-compatible (see [License](#license)).
+- **Keep the baseline.** The hand-written Transformer in `model/` is the baseline every model change is measured against; keep it working.
+- **Explain non-obvious pieces.** A short docstring or PR note on what a piece does and why is worth more than clever code.
 - **Small, readable code.** Prefer clarity over abstraction. A few explicit lines beat a clever generic helper.
 - **Minimal tests.** Each piece gets small tests that check the properties that matter, such as causality of attention or round-trip accuracy of the tokenizer.
 - **Phase by phase.** Work follows the phases in the [roadmap](README.md#roadmap). A phase is finished when its acceptance criteria in [PROJECT_SPEC.md](PROJECT_SPEC.md) are met.

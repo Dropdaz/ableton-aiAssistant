@@ -8,11 +8,11 @@
 
 ## 0. How Claude Code should work on this project
 
-**The author's main goal is to learn** (AI, machine learning, LLMs, engineering), not just to get a result. Therefore:
+**The goal is the most capable tool possible** (decided 2026-12-11; the project started as a learning exercise). Therefore:
 
-1. **Work phase by phase.** Do not move on to the next phase until the current one works and the author has understood it.
-2. **Explain before writing.** Before each important piece (tokenization, attention block, training loop, sampling...) explain in a few lines what it does and why.
-3. **Write the model by hand in PyTorch.** Do not use `transformers`/HuggingFace for the main architecture: the value is in implementing it. Libraries are fine for MIDI tokenization (MidiTok) and utilities.
+1. **Work phase by phase.** Do not move on to the next phase until the current one works and has been checked (tests, metrics and listening).
+2. **Use the best available building blocks.** Pretrained models, Hugging Face `transformers` and established libraries are preferred over writing things from scratch, as long as their licenses are GPL-3.0-compatible.
+3. **Base model: the pretrained Anticipatory Music Transformer** (see section 4), fine-tuned on our data. The hand-written GPT in `model/` stays as a baseline to measure against.
 4. **Small, readable code with minimal tests.** Prefer clarity over abstraction.
 5. **Never modify or overwrite the author's material in Ableton** (see section 7).
 6. **Verify before claiming.** If an Ableton API, a library or a dataset has not been checked, say so and check it before building on top of it.
@@ -22,7 +22,7 @@
 
 ## 1. Project summary
 
-Train **a small AI model from scratch** that generates symbolic music (MIDI), instruments and automation from **control parameters** (key, BPM, style, mood...), and that:
+Fine-tune **a pretrained symbolic music model** (originally: train a small model from scratch) that generates symbolic music (MIDI), instruments and automation from **control parameters** (key, BPM, style, mood...), and that:
 
 - **Inserts the result directly into the Ableton Live set that is currently open** (no exporting/importing files).
 - **Reads and analyzes the open set** (key, chords, density, devices, automation...).
@@ -45,7 +45,7 @@ Candidate native devices (**verify they exist in the Live 12.2 Suite install** w
 
 ### What this project is NOT
 
-- It does not use an LLM (Claude or any other) in the final product. The model is our own, trained by the author.
+- It does not use a language model (Claude or any other) in the final product. The model is a symbolic music model, fine-tuned by the author.
 - It does not use an MCP server (MCP lets an LLM call tools; there is no LLM here). The bridge to Ableton is direct.
 - It does not generate Suno-style audio. It generates **MIDI + parameters + automation**; the sound comes from Ableton's instruments.
 - It does not depend on paid services. Budget: ~€0.
@@ -70,7 +70,7 @@ The project is open source under **GPL-3.0-or-later** (it was MIT until this cha
 Implications:
 - Local (CPU): development, debugging with mini-models, tokenization, inference of small models, Ableton bridge, interface.
 - Colab: real training runs only. **Frequent checkpoints to Google Drive** (sessions get cut off).
-- Target model size: **10–30M parameters**, context 512–2048 tokens, mixed precision (`torch.autocast`).
+- Base model: **128M parameters** (Anticipatory Music Transformer small); fine-tuning on Colab with mixed precision. Generation must stay usable on the laptop CPU (measure it).
 
 ---
 
@@ -84,8 +84,8 @@ Implications:
 ┌─────────▼──────────┐
 │  Local server      │  FastAPI: analyze / generate / continue / vary / accompany
 │  (Python)          │
-│  ├─ Model          │  Decoder-only Transformer (PyTorch)
-│  ├─ Tokenizer      │  MidiTok + control and session tokens
+│  ├─ Model          │  Pretrained music Transformer, fine-tuned (HF transformers)
+│  ├─ Tokenizer      │  Anticipatory event encoding + seconds ↔ beats conversion
 │  ├─ Decoder        │  Tokens → session events (deterministic, no AI)
 │  └─ Analyzer       │  Key, chords, density... (classic algorithms)
 └─────────┬──────────┘
@@ -110,7 +110,18 @@ Implications:
 
 ## 4. Model design
 
-### 4.1 Representation
+### 4.0 Base model (decided 2026-12-11)
+
+**Anticipatory Music Transformer** (Thickstun et al., Stanford CRFM), checkpoint `stanford-crfm/music-small-800k`:
+- 128M-parameter GPT-2-style model, loaded with Hugging Face `AutoModelForCausalLM`; code and weights under Apache-2.0 (GPL-3.0-compatible). Pinned helper package: `anticipation` at commit `af37397`.
+- Pretrained on the Lakh MIDI Dataset; supports continuation and **anticipatory infilling** (generation conditioned on future "control" events), which covers continue / vary / fill / accompany (phase 6).
+- Encoding: each note is 3 tokens (arrival time, duration, instrument × pitch); time in **seconds** at 10 ms resolution; drums are instrument 128 (MIDI channel 10); context 1024 tokens (~340 notes).
+- Consequences: outputs must be converted from seconds to beats at the set's tempo to sit on Ableton's grid; the sampler cannot be restricted to drums, so non-drum output is filtered out.
+- First probe (`experiments/LOG.md`, 2026-12-11): continues real drum grooves convincingly (disco close to the real recording); repeats a static techno loop with no variation, so it needs fine-tuning on techno.
+
+The original plan below (MidiTok REMI tokens and a hand-written GPT) is kept as the baseline.
+
+### 4.1 Representation (original plan, baseline)
 
 Token sequence with this structure:
 
@@ -132,10 +143,10 @@ AUTOMATE param=Filter_Freq points=[(bar1,0.2),(bar4,0.7),(bar8,0.3)]
 
 A **deterministic decoder** (plain code) translates those events into Remote Script calls.
 
-### 4.2 Architecture
+### 4.2 Architecture (baseline)
 
-- **Decoder-only** Transformer written by hand in PyTorch (embeddings, multi-head causal attention, MLP, LayerNorm, residuals).
-- Initial size 10–30M parameters; scale according to results.
+- **Decoder-only** Transformer written by hand in PyTorch (embeddings, multi-head causal attention, MLP, LayerNorm, residuals), in `model/`.
+- 0.5–26M parameters (presets in `train.py`). Used as a baseline for the fine-tuned base model.
 - Training: next-token cross-entropy, AdamW, warmup + decay, mixed precision, gradient clipping, periodic checkpoints to Drive.
 - Sampling: temperature, top-k, top-p; try and compare.
 
@@ -182,15 +193,16 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** tokenized dataset reproducible with a script; short report with statistics; able to go back from tokens to MIDI and listen to it.
 
-### Phase 2 — Model with control tokens
-**Focus:** Transformers, training, sampling.
-- Implement the Transformer by hand.
-- Debug locally with a mini-model and little data (the loss must go down; it must be able to overfit a small batch).
-- Train on Colab with checkpoints to Drive.
-- Add control tokens (key, BPM, style).
-- A `generate.py` script that produces `.mid` files.
+### Phase 2 — Model
+**Focus:** a model that generates good drum patterns in the target styles.
+- Done (baseline): hand-written Transformer, training loop, sampling, `generate.py`.
+- Adopt the pretrained Anticipatory Music Transformer as the base model (section 4.0); measure CPU generation speed on the laptop.
+- Rule-based generator of techno drum patterns (hard groove, industrial, hypnotic) with variation, fills and slow evolution: the missing techno data.
+- Fine-tune the base model on Colab with the Groove MIDI Dataset + generated techno patterns.
+- Style / tempo conditioning (prompts, control tokens or both).
+- Generation script: prompt or style → `.mid` on the beat grid.
 
-**Acceptance:** generates 8–16 bar patterns in the requested key and style, measured with a simple metric and by ear.
+**Acceptance:** generates 8–16 bar drum patterns in the requested style that vary instead of looping, judged against the baseline by simple metrics and by ear.
 
 ### Phase 3 — Ableton bridge (writing)
 **Focus:** integration with the open set.

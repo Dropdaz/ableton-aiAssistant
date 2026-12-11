@@ -9,6 +9,10 @@ license-files = ["LICENSE"]
 dependencies = [
     "miditok>=3.1",  # MIDI tokenization (phase 1)
     "torch>=2.6",    # model and training (phase 2)
+    "transformers>=5",  # pretrained base model (Anticipatory Music Transformer)
+    "mido",             # MIDI I/O used by the anticipation package
+    # Installed without its outdated pins: pip install --no-deps "anticipation @ git+...@af37397"
+    "anticipation @ git+https://github.com/jthickstun/anticipation@af37397922665a0fb8d474d7988b0f3755a38d45",
 ]
 
 [project.optional-dependencies]
