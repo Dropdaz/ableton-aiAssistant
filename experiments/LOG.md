@@ -28,6 +28,24 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-11 — Pretrained Anticipatory Music Transformer: drum continuation probe
+- **Change:** first test of a pretrained model instead of our own: Stanford CRFM `music-small-800k` (128M) and `music-medium-800k` (360M), Apache-2.0, loaded with `AutoModelForCausalLM` on a Colab T4 (`anticipation` package installed with `--no-deps` on recent transformers). The "token_out_embeddings UNEXPECTED" load warning is harmless: that entry is empty in the checkpoint and the config ties input/output embeddings.
+- **Configuration:** prompt = first 4 bars of a drum loop; generate 16 s more; top-p 0.98; 2 seeds. Prompts: Groove MIDI disco 120 BPM, funk 138, afrobeat 94 (drum classes mapped), and a rule-made techno loop at 130 BPM. Outputs re-timed to the prompt tempo locally.
+- **Results** (continuation only, vs the real next bars of the same recording):
+
+  | Prompt | Real continuation | Generated (4 runs) |
+  |---|---|---|
+  | disco 120 | 165 hits, 86% near a 16th, kicks on the beat 97% | 136–175 hits, 78–95%, kicks 89–100%, same drum mix |
+  | funk 138 | 239 hits, 76%, kicks 22% | 161–257 hits, 52–72%, kicks 4–37%, same drum mix (ride, pedal hat, snare) |
+  | afrobeat 94 | 150 hits, 96%, kicks 72% | 136–146 hits, 54–57% (one run 98% but added bass and other instruments) |
+  | techno 130 | — | all 4 runs repeat the loop exactly: coherent but no variation |
+
+  The model sometimes adds non-drum instruments (bass, strings); they are filtered out in the `_drums` files.
+- **Listening:** pending.
+- **Conclusion / next step:** keeps style, drum mix and density very well; timing is looser on funk/afrobeat; on a static techno loop it just repeats. Decide after listening whether to fine-tune it on drums + techno.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**
