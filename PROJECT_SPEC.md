@@ -50,6 +50,10 @@ Candidate native devices (**verify they exist in the Live 12.2 Suite install** w
 - It does not generate Suno-style audio. It generates **MIDI + parameters + automation**; the sound comes from Ableton's instruments.
 - It does not depend on paid services. Budget: ~€0.
 
+### License
+
+The project is open source under **GPL-3.0-or-later** (it was MIT until this change). Any reused code, model weights or libraries must have a GPL-3.0-compatible license (e.g. MIT, BSD, Apache-2.0); non-commercial licenses such as CC BY-NC-SA are not compatible.
+
 ---
 
 ## 2. Constraints and the author's environment

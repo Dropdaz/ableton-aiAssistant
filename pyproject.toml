@@ -3,6 +3,8 @@ name = "music-ai"
 version = "0.1.0"
 description = "Small from-scratch symbolic music model connected to Ableton Live"
 requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 # Dependencies are added phase by phase, when they are actually needed.
 dependencies = [
     "miditok>=3.1",  # MIDI tokenization (phase 1)

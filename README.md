@@ -156,7 +156,7 @@ Drag the generated `.mid` files onto a MIDI track with a Drum Rack in Ableton. T
 
 - **Groove MIDI Dataset**, by Google LLC (Magenta), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution: Gillick, Roberts, Engel, Eck and Bamman, *Learning to Groove with Inverse Sequence Transformations* (ICML 2019).
 - Datasets, tokenized data, checkpoints and generated MIDI are **not committed**. See [data/README.md](data/README.md) for every source, its license and the filters applied.
-- The code is released under the [MIT License](LICENSE).
+- The code is released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). You can use, study, modify and share it, including commercially, but any distributed modified version must also be released as source code under the GPL. Versions published before this change remain available under the MIT License.
 
 ## Contributing
 

@@ -92,4 +92,6 @@ Open an issue on GitHub with:
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE) of this project.
+By contributing, you agree that your contributions are licensed under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later), the license of this project.
+
+Code, models or libraries brought in from elsewhere must have a GPL-3.0-compatible license (for example MIT, BSD or Apache-2.0). Check the license before adding a dependency or reusing code, and mention its origin in the pull request.
