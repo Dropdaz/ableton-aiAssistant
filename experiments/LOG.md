@@ -46,6 +46,13 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-11 — Base model generation speed on the laptop CPU
+- **Change:** `music-small-800k` (128M) run locally with the `anticipation` sampler (i7, 10 threads, no GPU).
+- **Results:** model load 50 s (first run also downloads 512 MB). Continuation of a 4-bar prompt: 8 s of music (4 bars at 120 BPM) took **183 s**; 16 s of music took **533 s** (~0.3–0.4 notes/s).
+- **Conclusion / next step:** unusable as is. The `anticipation` sampler re-runs the whole context for every token (no KV cache). Write our own sampler using Hugging Face's KV cache (`past_key_values`) before connecting the model to Ableton; re-measure.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

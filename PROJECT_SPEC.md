@@ -196,7 +196,7 @@ Each phase ends with something that works and can be tested. Do not move to the 
 ### Phase 2 — Model
 **Focus:** a model that generates good drum patterns in the target styles.
 - Done (baseline): hand-written Transformer, training loop, sampling, `generate.py`.
-- Adopt the pretrained Anticipatory Music Transformer as the base model (section 4.0); measure CPU generation speed on the laptop.
+- Adopt the pretrained Anticipatory Music Transformer as the base model (section 4.0); measure CPU generation speed on the laptop. Measured: 183 s for 4 bars with the original sampler (no KV cache) → write a fast sampler with Hugging Face's KV cache.
 - Rule-based generator of techno drum patterns (hard groove, industrial, hypnotic) with variation, fills and slow evolution: the missing techno data.
 - Fine-tune the base model on Colab with the Groove MIDI Dataset + generated techno patterns.
 - Style / tempo conditioning (prompts, control tokens or both).
