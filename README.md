@@ -51,8 +51,8 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 | Phase | Goal | Status |
 |---|---|---|
 | 1. Data and tokenization | Dataset, tokenizer, round trip MIDI → tokens → MIDI | **Done** (2026-12-11) |
-| 2. Model | Pretrained base model fine-tuned on drums + techno; baseline hand-written Transformer | **In progress** |
-| 3. Ableton bridge (writing) | Remote Script + client: generations appear as new clips in the open set | Planned |
+| 2. Model | Pretrained base model fine-tuned on drums + techno; baseline hand-written Transformer | **Done** (2026-12-13), improving |
+| 3. Ableton bridge (writing) | Remote Script + client: generations appear as new clips in the open set | **Built**, waiting for the first test inside Live |
 | 4. Reading and analyzing the set | Live + offline (`.als`) reading; key, chords, density, devices | Planned |
 | 5. Native instruments and devices | Load native devices, parameter dump, device dictionary | Planned |
 | 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | Planned |
@@ -66,42 +66,51 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 - **Round trip verified** on all 1,138 files: no hits lost, no drum classes changed, median timing error 5.6 ms (p95 12.2 ms). Also checked by ear in Ableton.
 - Details and statistics are in [data/README.md](data/README.md).
 
-### Phase 2 — in progress
+### Phase 2 — done
 
-Done so far:
-- **Baseline:** hand-written GPT-style Transformer ([model/transformer.py](model/transformer.py)), token stream ([model/dataset.py](model/dataset.py)), training loop with resumable checkpoints ([train.py](train.py)), sampling and `.mid` export ([model/sampling.py](model/sampling.py), [generate.py](generate.py)). The `tiny` preset (0.46M parameters) reaches a validation loss of 2.17 on CPU.
-- **Colab from the terminal:** training and generation run on a free Colab T4 driven with the [Colab CLI](https://github.com/googlecolab/google-colab-cli) (from WSL on Windows). The T4 trains ~85–100x faster than the laptop CPU.
-- **Base model chosen:** the pretrained Anticipatory Music Transformer continues real drum grooves convincingly, but repeats a static techno loop without variation. Details in [experiments/LOG.md](experiments/LOG.md).
+- **Baseline:** hand-written GPT-style Transformer ([model/transformer.py](model/transformer.py)) with its training loop ([train.py](train.py)) and sampling ([generate.py](generate.py)). Kept for comparison.
+- **Base model:** the pretrained [Anticipatory Music Transformer](https://arxiv.org/abs/2306.08620) (128M parameters).
+- **Fast sampler** ([model/amt.py](model/amt.py)): key/value cache, a context window that jumps instead of sliding, output layer computed only for the tokens valid at each step, drums-only constraint. About 16x faster than the reference sampler on a laptop CPU.
+- **Techno data** ([data/techno_patterns.py](data/techno_patterns.py)): a rule-based generator of hard groove, industrial and hypnotic drum tracks (layers entering per phrase, euclidean percussion motifs, mutations, fills, breakdowns, swing, humanization), since no open techno drum dataset exists.
+- **Fine-tuning** ([data/amt_dataset.py](data/amt_dataset.py), [finetune_amt.py](finetune_amt.py)): 900 synthetic techno tracks + the Groove MIDI Dataset, 2 epochs on a free Colab T4 (~40 min). Validation loss 0.49 → 0.32.
+- **Generation** ([generate_techno.py](generate_techno.py)): a few rule-based bars in the requested style and tempo act as the prompt; the model continues them with variation. Velocities are restored from per-drum, per-position statistics ([model/velocity.py](model/velocity.py)), since the base model has none. Optional quantization, and a safeguard that brings the kick back after long breakdowns.
+- **Evaluation** ([evaluate_techno.py](evaluate_techno.py)): density, grid alignment, four-on-the-floor, bar repetition and distinct bars. Results are in [experiments/LOG.md](experiments/LOG.md).
 
-Next:
-- Rule-based generator of techno drum patterns (hard groove, industrial, hypnotic) with variation and evolution.
-- Fine-tune the base model on Colab with the Groove MIDI Dataset + generated techno.
-- Style and tempo conditioning, and a generation script that outputs `.mid` on the beat grid.
+### Phase 3 — built
+
+- **Remote Script** ([ableton/remote_script/MusicAI](ableton/remote_script/MusicAI)): a minimal control surface with a loopback socket server. Live's API is only used on Live's main thread. It never deletes or overwrites: clips go to empty slots, on new tracks by default.
+- **Client and tools:** [ableton/client.py](ableton/client.py) (MIDI file → new clip, dry run), [ableton/dev_console.py](ableton/dev_console.py), [ableton/install.py](ableton/install.py).
+- **Local server** ([server/app.py](server/app.py)): keeps the model loaded and serves a small web page at `http://127.0.0.1:8765`.
 
 ## Repository layout
-
-What exists today:
 
 ```
 ├── PROJECT_SPEC.md          full specification
 ├── pyproject.toml
 ├── data/
-│   ├── README.md            datasets, licenses, statistics
 │   ├── download.py          download + extract the Groove MIDI Dataset
 │   ├── explore.py           exploratory analysis
-│   ├── tokenize_midi.py     drum-class mapping + REMI tokenization
-│   └── roundtrip.py         MIDI → tokens → MIDI check
+│   ├── tokenize_midi.py     REMI tokenization (baseline model)
+│   ├── roundtrip.py         MIDI → tokens → MIDI check
+│   ├── techno_patterns.py   rule-based techno drum generator (synthetic data, prompts)
+│   └── amt_dataset.py       fine-tuning data for the base model
 ├── model/
-│   ├── dataset.py           token stream and batches
-│   ├── transformer.py       hand-written Transformer
-│   └── sampling.py          temperature / top-k / top-p
-├── train.py                 training loop with checkpoints
-├── generate.py              checkpoint → .mid files
+│   ├── amt.py               fast sampler for the base model
+│   ├── velocity.py          velocity restoration
+│   └── transformer.py, dataset.py, sampling.py   baseline model
+├── finetune_amt.py          fine-tuning (Colab GPU)
+├── generate_techno.py       style + tempo → techno drum .mid (optionally into Live)
+├── evaluate_techno.py       objective comparison of models
+├── train.py, generate.py    baseline training and generation
+├── ableton/
+│   ├── remote_script/MusicAI   runs inside Live
+│   ├── client.py, dev_console.py, install.py
+├── server/                  local HTTP server + web page
 ├── tests/                   pytest tests
 └── experiments/LOG.md       experiment log
 ```
 
-Planned (folders exist as placeholders): `session/` (session language and decoder), `analysis/` (key and chord detection, `.als` parser), `ableton/` (Remote Script and client), `server/` (FastAPI), `ui/web/`, `notebooks/` (Colab launcher).
+Planned: `session/` (session language), `analysis/` (key, chords, `.als` parser), `notebooks/` (Colab launcher).
 
 ## Quickstart (Windows)
 
@@ -130,7 +139,31 @@ Tests:
 python -m pytest
 ```
 
-Training and generation on CPU:
+Techno drums with the base model (first run downloads ~500 MB from Hugging Face):
+
+```powershell
+python data/techno_patterns.py --per-style 300   # synthetic techno (needed for velocity stats and fine-tuning)
+python data/amt_dataset.py --groove-passes 3     # fine-tuning data + velocity statistics
+python generate_techno.py --style hard_groove --bars 16 --num 2
+```
+
+Fine-tuning runs on a GPU (Colab T4: `python finetune_amt.py --out-dir checkpoints/amt-techno`). When `checkpoints/amt-techno` exists, `generate_techno.py` and the server use it automatically.
+
+Ableton Live 12:
+
+```powershell
+python ableton/install.py        # copies the Remote Script into your User Library
+```
+
+Then in Live: *Settings → Link, Tempo & MIDI → Control Surface → MusicAI* (Input and Output: None). After that:
+
+```powershell
+python generate_techno.py --style hypnotic --bars 16 --ableton --drum-kit 909
+python -m server.app             # or use the web page at http://127.0.0.1:8765
+python -m ableton.dev_console    # send raw commands by hand
+```
+
+Baseline model training and generation on CPU:
 
 ```powershell
 # Sanity check: overfit one batch (the loss should drop close to 0)

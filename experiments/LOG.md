@@ -53,6 +53,25 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-13 — Fast sampler, techno fine-tuning, base vs fine-tuned
+- **Sampler:** `model/amt.py` (KV cache, jumping window, output layer only for valid tokens). 4 bars of a sparse groove: 183 s → 11.5 s on the laptop CPU; dense hard groove ~8 new hits/s. ~50 ms per token is the floor of the 128M model on this CPU (fewer threads or bf16 do not help).
+- **Data:** 900 synthetic techno tracks (300 per style, 32 bars) + Groove MIDI train split ×3 → 8,224 sequences of 1,024 tokens (5,192 techno, 3,032 Groove).
+- **Fine-tuning:** Colab T4, fp16, batch 16 (4×4 accumulation), lr 5e-5 cosine, 2 epochs = 1,028 steps, 41 min. Val loss 0.489 (pretrained) → 0.324. Note: the in-training val subset was the first 160 sequences (synthetic only); fixed afterwards to a shuffled subset.
+- **Evaluation** (`evaluate_techno.py`, 8 seeds per style, 4 seed bars + 8 generated, unquantized):
+
+| Model | Style | Hits/bar (seed) | On grid | Kick 4x4 | Bar repetition | Distinct bars |
+|---|---|---|---|---|---|---|
+| base | hypnotic | 29.6 (29.0) | 1.00 | 0.98 | 0.75 | 0.27 |
+| base | hard groove | 57.1 (57.4) | 0.85 | 0.96 | 0.64 | 0.38 |
+| base | industrial | 43.5 (43.3) | 0.98 | 0.99 | 0.59 | 0.38 |
+| fine-tuned | hypnotic | 27.0 (29.0) | 1.00 | 0.99 | 0.84 | 0.27 |
+| fine-tuned | hard groove | 53.7 (57.3) | 0.94 | 0.79 | 0.54 | 0.52 |
+| fine-tuned | industrial | 40.7 (43.2) | 0.98 | 0.87 | 0.58 | 0.50 |
+
+- **Conclusion:** fine-tuning adds variation where the styles need it (distinct bars +35–40% in hard groove and industrial), tightens hard-groove timing, and keeps hypnotic hypnotic (more repetition, as in its data). Side effect: it learned breakdowns but not where they belong in the phrase, so it sometimes drops the kick for several bars → `ensure_kick` in `generate_techno.py` keeps at most 2 kick-less bars. Next: phrase-position awareness (prompts aligned to phrase starts, or control tokens) and listening tests.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

@@ -73,3 +73,17 @@ def test_events_to_score_round_trip_and_repetition():
     assert starts == [i * 480 for i in range(16)]
     assert all(n.velocity == 120 for n in score.tracks[0].notes if n.pitch == 36 and n.time % 1920 == 0)
     assert bar_repetition(score) == 1.0
+
+
+def test_ensure_kick_keeps_short_breakdowns_only():
+    from generate_techno import ensure_kick
+    tr = Track("d", 0, True)
+    for bar in range(8):
+        if bar not in (2, 3, 4, 5):                      # 4 kick-less bars
+            tr.notes.extend(Note(bar * 1920 + b * 480, 120, 36, 110) for b in range(4))
+        tr.notes.append(Note(bar * 1920 + 240, 60, 42, 70))
+    s = Score(480)
+    s.tracks.append(tr)
+    assert ensure_kick(s, max_gap_bars=2) == 8               # bars 2-3 refilled, 4-5 stay a breakdown
+    kick_bars = {n.time // 1920 for n in s.tracks[0].notes if n.pitch == 36}
+    assert kick_bars == {0, 1, 2, 3, 6, 7}

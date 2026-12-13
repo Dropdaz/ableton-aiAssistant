@@ -77,6 +77,41 @@ def events_to_score(events: list[int], bpm: int, quantize: float, velocity: Velo
     return score
 
 
+def ensure_kick(score: Score, max_gap_bars: int = 2, kick: int = 36) -> int:
+    """Restore four-on-the-floor kicks in long kick-less stretches.
+
+    The fine-tuned model learned breakdowns from the synthetic data but does
+    not know where it is in the phrase, so it sometimes never brings the kick
+    back. A run of kick-less bars keeps only its last `max_gap_bars` bars as a
+    breakdown; earlier bars get kicks on every beat. Returns kicks added.
+    """
+    tpq = score.ticks_per_quarter
+    bar_len = 4 * tpq
+    notes = score.tracks[0].notes
+    if not len(notes):
+        return 0
+    n_bars = max(n.time for n in notes) // bar_len + 1
+    has_kick = [False] * n_bars
+    for n in notes:
+        if n.pitch == kick:
+            has_kick[min(n_bars - 1, (n.time + tpq // 8) // bar_len)] = True
+    vel = [n.velocity for n in notes if n.pitch == kick] or [115]
+    velocity = round(sum(vel) / len(vel))
+    added = 0
+    run: list[int] = []
+    for b in list(range(n_bars)) + [None]:
+        if b is not None and not has_kick[b]:
+            run.append(b)
+            continue
+        for bar in run[:-max_gap_bars] if max_gap_bars else run:
+            for beat in range(4):
+                notes.append(Note(bar * bar_len + beat * tpq, tpq // 4, kick, velocity))
+                added += 1
+        run = []
+    notes.sort(key=lambda x: (x.time, x.pitch))
+    return added
+
+
 def bar_repetition(score: Score) -> float:
     """Fraction of bars whose 16th-quantized onsets equal the previous bar's (1.0 = pure loop)."""
     step = score.ticks_per_quarter // 4
@@ -91,7 +126,7 @@ def bar_repetition(score: Score) -> float:
 
 def generate(model, velocity: VelocityModel, style: str, bars: int = 16, seed_bars_n: int = 4,
              bpm: int | None = None, seed: int = 0, top_p: float = 0.95, temperature: float = 1.0,
-             quantize: float = 0.5) -> tuple[Score, dict]:
+             quantize: float = 0.5, max_kickless_bars: int | None = 2) -> tuple[Score, dict]:
     """One techno drum track: rule-based seed bars continued by the model."""
     if not 1 <= seed_bars_n < bars:
         raise ValueError("need 1 <= seed bars < bars")
@@ -103,8 +138,9 @@ def generate(model, velocity: VelocityModel, style: str, bars: int = 16, seed_ba
     result = continue_events(model, events, seed_bars_n * sec_per_bar, bars * sec_per_bar,
                              SamplingConfig(top_p=top_p, temperature=temperature), seed=seed)
     score = events_to_score(result, bpm, quantize, velocity, rng)
+    kicks_added = ensure_kick(score, max_kickless_bars) if max_kickless_bars is not None else 0
     info = {"style": style, "bpm": bpm, "bars": bars, "seed": seed, "hits": len(score.tracks[0].notes),
-            "bar_repetition": round(bar_repetition(score), 3), "seconds": round(time.time() - t0, 1)}
+            "bar_repetition": round(bar_repetition(score), 3), "kicks_added": kicks_added, "seconds": round(time.time() - t0, 1)}
     return score, info
 
 

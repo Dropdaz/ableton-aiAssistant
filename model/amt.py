@@ -151,6 +151,9 @@ def load_model(name_or_path: str = "stanford-crfm/music-small-800k", device: str
     from transformers.utils import logging
     logging.set_verbosity_error()        # the harmless "token_out_embeddings" load report
     logging.disable_progress_bar()
-    model = AutoModelForCausalLM.from_pretrained(name_or_path).to(device)
+    model = AutoModelForCausalLM.from_pretrained(name_or_path)
+    if device == "cpu":
+        model = model.float()            # checkpoints may be stored in fp16, which is slow on CPU
+    model = model.to(device)
     model.eval()
     return model
