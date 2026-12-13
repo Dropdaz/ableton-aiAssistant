@@ -1,0 +1,75 @@
+import random
+
+import pytest
+import torch
+from anticipation.config import MAX_PITCH
+from anticipation.vocab import DUR_OFFSET, NOTE_OFFSET, REST, TIME_OFFSET, VOCAB_SIZE
+from symusic import Note, Score, Tempo, Track
+from transformers import GPT2Config, GPT2LMHeadModel
+
+from amt_dataset import score_to_events
+from generate_techno import bar_repetition, events_to_score
+from model.amt import SamplingConfig, _candidates, continue_events
+from model.velocity import VelocityModel
+
+DRUM = NOTE_OFFSET + 128 * MAX_PITCH
+
+
+@pytest.fixture(scope="module")
+def tiny_model():
+    torch.manual_seed(0)
+    cfg = GPT2Config(vocab_size=VOCAB_SIZE, n_positions=1024, n_embd=32, n_layer=1, n_head=2)
+    return GPT2LMHeadModel(cfg).eval()
+
+
+def drum_score(bpm=120, bars=2):
+    tr = Track("d", 0, True)
+    for beat in range(4 * bars):
+        tr.notes.append(Note(beat * 480, 60, 36, 120))
+        tr.notes.append(Note(beat * 480 + 240, 60, 42, 70))
+    s = Score(480)
+    s.tempos.append(Tempo(0, float(bpm)))
+    s.tracks.append(tr)
+    return s
+
+
+def test_score_to_events_uses_seconds_and_drum_instrument():
+    events, samples = score_to_events(drum_score(bpm=120))
+    assert events[0] == TIME_OFFSET + 0 and events[2] == DRUM + 36
+    # The first hat is half a beat in: 0.25 s at 120 BPM = 25 steps of 10 ms.
+    assert events[3] == TIME_OFFSET + 25 and events[5] == DRUM + 42
+    assert (42, 2, 70) in samples                       # hat on the 3rd 16th
+
+
+def test_candidates_cover_only_the_slot():
+    assert int(_candidates(0, 50, True)[0]) == TIME_OFFSET + 50
+    assert int(_candidates(1, 0, True)[0]) == DUR_OFFSET
+    notes = _candidates(2, 0, True)
+    assert int(notes[0]) == DRUM and int(notes[-1]) == REST and len(notes) == MAX_PITCH + 1
+
+
+def test_continuation_keeps_prompt_and_stays_in_range(tiny_model):
+    events, _ = score_to_events(drum_score())
+    out = continue_events(tiny_model, events, 2.0, 3.0, SamplingConfig(max_events=200), seed=0)
+    times = out[0::3]
+    assert out[:len(events) // 2] == events[:len(events) // 2]                      # prompt kept
+    assert times == sorted(times)
+    assert all(TIME_OFFSET <= t < TIME_OFFSET + 300 for t in times)
+    assert all(DRUM <= n < DRUM + MAX_PITCH for n in out[2::3])                  # drums only, no REST
+
+
+def test_continuation_is_reproducible(tiny_model):
+    events, _ = score_to_events(drum_score())
+    a = continue_events(tiny_model, events, 2.0, 2.5, SamplingConfig(max_events=50), seed=3)
+    b = continue_events(tiny_model, events, 2.0, 2.5, SamplingConfig(max_events=50), seed=3)
+    assert a == b
+
+
+def test_events_to_score_round_trip_and_repetition():
+    vm = VelocityModel({"36:0": {"mean": 120, "std": 0, "n": 10}})
+    events, _ = score_to_events(drum_score(bpm=130, bars=4))
+    score = events_to_score(events, 130, quantize=1.0, velocity=vm, rng=random.Random(0))
+    starts = [n.time for n in score.tracks[0].notes if n.pitch == 36]
+    assert starts == [i * 480 for i in range(16)]
+    assert all(n.velocity == 120 for n in score.tracks[0].notes if n.pitch == 36 and n.time % 1920 == 0)
+    assert bar_repetition(score) == 1.0

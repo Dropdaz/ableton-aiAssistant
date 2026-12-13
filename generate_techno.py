@@ -1,0 +1,131 @@
+"""Generate techno drum tracks: rule-based seed bars + AMT continuation.
+
+1. data/techno_patterns.py builds a full-arrangement groove in the chosen style
+   and tempo; its first bars become the prompt (this sets style and tempo,
+   since the model has no style token).
+2. The Anticipatory Music Transformer (pretrained or fine-tuned) continues it,
+   adding variation instead of copying the loop.
+3. Optional quantization towards the 16th-note grid, velocities restored by
+   model/velocity.py, and the result written as a MIDI file on the beat grid
+   at the right tempo (drag it into a Drum Rack in Ableton).
+
+Usage:
+    python generate_techno.py --style hard_groove --bars 16
+    python generate_techno.py --style hypnotic --bpm 128 --model checkpoints/amt-techno --num 4
+"""
+
+import argparse
+import random
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "data"))
+
+from anticipation.config import MAX_PITCH, TIME_RESOLUTION  # noqa: E402
+from anticipation.vocab import DUR_OFFSET, NOTE_OFFSET, TIME_OFFSET  # noqa: E402
+from symusic import Note, Score, Tempo, Track  # noqa: E402
+
+from amt_dataset import score_to_events  # noqa: E402
+from model.amt import SamplingConfig, continue_events, load_model  # noqa: E402
+from model.velocity import DEFAULT_STATS, VelocityModel  # noqa: E402
+from techno_patterns import PHRASE, STYLES, generate_piece  # noqa: E402
+
+TPQ = 480
+
+
+def seed_bars(style: str, seed: int, bars: int, bpm: int | None) -> tuple[Score, int]:
+    """`bars` bars from the fullest phrase of a rule-based piece, starting at time 0."""
+    for attempt in range(100):
+        score, meta = generate_piece(style, seed + attempt * 1000)
+        if bpm is None or attempt == 99:
+            break
+        lo, hi = STYLES[style]["bpm"]
+        if not lo <= bpm <= hi:
+            break
+        if meta["bpm"] == bpm:
+            break
+    tpq = score.ticks_per_quarter
+    start = 2 * PHRASE * 4 * tpq                      # phrase 3: every layer playing
+    clip = score.clip(start, start + bars * 4 * tpq, clip_end=False).shift_time(-start)
+    real_bpm = bpm or meta["bpm"]
+    clip.tempos.clear()
+    clip.tempos.append(Tempo(0, float(real_bpm)))
+    return clip, real_bpm
+
+
+def events_to_score(events: list[int], bpm: int, quantize: float, velocity: VelocityModel,
+                    rng: random.Random) -> Score:
+    ticks_per_sec = bpm / 60 * TPQ
+    step = TPQ // 4
+    track = Track("Drums", 0, True)
+    for t, d, n in zip(events[0::3], events[1::3], events[2::3]):
+        note = n - NOTE_OFFSET
+        if note // MAX_PITCH != 128:
+            continue
+        pitch = note % MAX_PITCH
+        tick = (t - TIME_OFFSET) / TIME_RESOLUTION * ticks_per_sec
+        grid = round(tick / step) * step
+        tick = round(tick + quantize * (grid - tick))
+        pos16 = (grid // step) % 16
+        dur = max(1, round((d - DUR_OFFSET) / TIME_RESOLUTION * ticks_per_sec))
+        track.notes.append(Note(tick, min(dur, step), pitch, velocity.velocity(pitch, pos16, rng)))
+    track.notes.sort(key=lambda x: (x.time, x.pitch))
+    score = Score(TPQ)
+    score.tempos.append(Tempo(0, float(bpm)))
+    score.tracks.append(track)
+    return score
+
+
+def bar_repetition(score: Score) -> float:
+    """Fraction of bars whose 16th-quantized onsets equal the previous bar's (1.0 = pure loop)."""
+    step = score.ticks_per_quarter // 4
+    bars: dict[int, set] = {}
+    for n in score.tracks[0].notes:
+        s = round(n.time / step)
+        bars.setdefault(s // 16, set()).add((s % 16, n.pitch))
+    keys = sorted(bars)
+    same = sum(bars[a] == bars[b] for a, b in zip(keys, keys[1:]))
+    return same / max(1, len(keys) - 1)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--style", choices=list(STYLES), default="hard_groove")
+    p.add_argument("--bpm", type=int, default=None, help="default: chosen by the style")
+    p.add_argument("--bars", type=int, default=16, help="total length, including the seed bars")
+    p.add_argument("--seed-bars", type=int, default=4)
+    p.add_argument("--model", default="stanford-crfm/music-small-800k", help="HF id or fine-tuned folder")
+    p.add_argument("--num", type=int, default=1)
+    p.add_argument("--top-p", type=float, default=0.95)
+    p.add_argument("--temperature", type=float, default=1.0)
+    p.add_argument("--quantize", type=float, default=0.5, help="0 = keep model timing, 1 = hard 16th grid")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--velocity-stats", default=str(DEFAULT_STATS))
+    p.add_argument("--out-dir", default="generated/techno")
+    p.add_argument("--device", default="cpu")
+    args = p.parse_args()
+
+    model = load_model(args.model, args.device)
+    velocity = VelocityModel.load(args.velocity_stats)
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for i in range(args.num):
+        seed = args.seed + i
+        rng = random.Random(seed)
+        prompt, bpm = seed_bars(args.style, seed, args.seed_bars, args.bpm)
+        events, _ = score_to_events(prompt)
+        sec_per_bar = 4 * 60 / bpm
+        t0 = time.time()
+        result = continue_events(model, events, args.seed_bars * sec_per_bar, args.bars * sec_per_bar,
+                                 SamplingConfig(top_p=args.top_p, temperature=args.temperature), seed=seed)
+        score = events_to_score(result, bpm, args.quantize, velocity, rng)
+        name = out / f"{args.style}_{bpm}bpm_{seed:03d}.mid"
+        score.dump_midi(name)
+        print(f"{name}: {len(score.tracks[0].notes)} hits, {args.bars} bars, "
+              f"bar repetition {bar_repetition(score):.2f}, {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()
