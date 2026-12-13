@@ -42,10 +42,13 @@ def test_score_to_events_uses_seconds_and_drum_instrument():
 
 
 def test_candidates_cover_only_the_slot():
-    assert int(_candidates(0, 50, True)[0]) == TIME_OFFSET + 50
-    assert int(_candidates(1, 0, True)[0]) == DUR_OFFSET
-    notes = _candidates(2, 0, True)
+    cfg = SamplingConfig()
+    assert int(_candidates(0, 50, cfg)[0]) == TIME_OFFSET + 50
+    assert int(_candidates(1, 0, cfg)[0]) == DUR_OFFSET
+    notes = _candidates(2, 0, cfg)
     assert int(notes[0]) == DRUM and int(notes[-1]) == REST and len(notes) == MAX_PITCH + 1
+    bass = _candidates(2, 0, SamplingConfig(instrument=38, allowed_pitches=(36, 43)))
+    assert [int(t) for t in bass] == [NOTE_OFFSET + 38 * MAX_PITCH + 36, NOTE_OFFSET + 38 * MAX_PITCH + 43, REST]
 
 
 def test_continuation_keeps_prompt_and_stays_in_range(tiny_model):

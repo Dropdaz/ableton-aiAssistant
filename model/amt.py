@@ -24,7 +24,7 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from anticipation import ops
-from anticipation.config import DELTA, MAX_PITCH, TIME_RESOLUTION
+from anticipation.config import DELTA, MAX_INSTR, MAX_PITCH, TIME_RESOLUTION
 from anticipation.vocab import (ANTICIPATE, ATIME_OFFSET, AUTOREGRESS, CONTROL_OFFSET, DUR_OFFSET, MAX_DUR,
                                 MAX_TIME, NOTE_OFFSET, REST, TIME_OFFSET)
 
@@ -37,27 +37,35 @@ KEEP_AFTER_JUMP = 510       # tokens kept when the window jumps forward (170 eve
 class SamplingConfig:
     top_p: float = 0.95
     temperature: float = 1.0
-    drums_only: bool = True       # forbid notes of any instrument other than drums
+    instrument: int | None = DRUM_INSTR   # only notes of this instrument (128 = drums, None = any)
+    allowed_pitches: tuple | None = None  # e.g. a bass range in a scale (None = all 128)
     max_events: int = 4000        # hard stop, in case the model never reaches end_time
-    exclude_pitches: tuple = ()   # drum pitches the model may not play (e.g. given as controls)
+    exclude_pitches: tuple = ()   # pitches the model may not play (e.g. given as controls)
+    pitch_bias: dict | None = None  # pitch -> logit bonus (e.g. favour the root of the key)
+    min_gap: int = 0              # min time step between generated events (10 ms units); > 0 = monophonic
+    allow_rest: bool = True       # False: every step must be a note (with max_gap: >= 1 note per gap)
+    max_gap: int | None = TIME_RESOLUTION  # max time step between events (10 ms units). Training data
+                                           # was REST-padded to an event every 1 s, so larger jumps
+                                           # are out of distribution (the model would skip ahead)
 
 
-def _candidates(slot: int, min_rel_time: int, drums_only: bool, exclude: tuple = ()) -> torch.Tensor:
+def _candidates(slot: int, min_rel_time: int, cfg: SamplingConfig) -> torch.Tensor:
     """Token ids valid for this slot of the (time, duration, note) triple.
 
     Only these rows of the output layer are computed: the full vocabulary has
     55k entries, but a slot never needs more than 10k of them.
     """
     if slot == 0:
-        return torch.arange(TIME_OFFSET + max(min_rel_time, 0), TIME_OFFSET + MAX_TIME)
+        lo = max(min_rel_time, 0)
+        hi = MAX_TIME if cfg.max_gap is None else min(MAX_TIME, lo + cfg.max_gap + 1)
+        return torch.arange(TIME_OFFSET + lo, TIME_OFFSET + hi)
     if slot == 1:
         return torch.arange(DUR_OFFSET, DUR_OFFSET + MAX_DUR)
-    if drums_only:
-        lo = NOTE_OFFSET + DRUM_INSTR * MAX_PITCH
-        notes = torch.tensor([lo + p for p in range(MAX_PITCH) if p not in exclude])
-    else:
-        notes = torch.arange(NOTE_OFFSET, REST)
-    return torch.cat([notes, torch.tensor([REST])])
+    pitches = [p for p in (cfg.allowed_pitches if cfg.allowed_pitches is not None else range(MAX_PITCH))
+               if p not in cfg.exclude_pitches]
+    instruments = [cfg.instrument] if cfg.instrument is not None else range(MAX_INSTR)
+    notes = [NOTE_OFFSET + i * MAX_PITCH + p for i in instruments for p in pitches]
+    return torch.tensor(notes + [REST] if cfg.allow_rest else notes)
 
 
 def _sample(logits: torch.Tensor, cfg: SamplingConfig, generator) -> int:
@@ -136,6 +144,12 @@ def continue_events(model, events: list[int], start_time: float, end_time: float
     current = ops.max_time(prompt, seconds=False)
     window = _Window(model, tokens, ANTICIPATE if future else AUTOREGRESS)
 
+    note_cand = _candidates(2, 0, cfg)
+    note_bias = None
+    if cfg.pitch_bias:
+        note_bias = torch.tensor([float(cfg.pitch_bias.get(int(t - NOTE_OFFSET) % MAX_PITCH, 0.0))
+                                  if t != REST else 0.0 for t in note_cand.tolist()])
+
     def next_control_time():
         return pending[0] - ATIME_OFFSET if pending else float("inf")
 
@@ -151,9 +165,12 @@ def continue_events(model, events: list[int], start_time: float, end_time: float
             window.rebuild(tokens)
         triple = []
         for slot in range(3):
-            min_rel = max(start, current) - window.offset
-            cand = _candidates(slot, min_rel, cfg.drums_only, cfg.exclude_pitches)
-            tok = int(cand[_sample(window.logits(cand), cfg, generator)])
+            min_rel = max(start, current + (cfg.min_gap if current >= start else 0)) - window.offset
+            cand = _candidates(slot, min_rel, cfg) if slot < 2 else note_cand
+            logits = window.logits(cand)
+            if slot == 2 and note_bias is not None:
+                logits = logits + note_bias
+            tok = int(cand[_sample(logits, cfg, generator)])
             triple.append(tok)
             window.push(tok)
         new_time = triple[0] + window.offset - TIME_OFFSET

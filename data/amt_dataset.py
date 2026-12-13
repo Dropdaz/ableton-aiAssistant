@@ -47,8 +47,13 @@ SEQ_TOKENS = EVENT_SIZE * M        # 1023 tokens of events per sequence (+1 flag
 GMD_TO_GM = {22: 42, 26: 46, 40: 38, 58: 43, 52: 49, 55: 49, 57: 49, 59: 51}
 
 
-def score_to_events(score: Score, pitch_map: dict[int, int] | None = None) -> tuple[list[int], list[tuple]]:
-    """Drum notes of a score -> AMT event tokens, plus (pitch, beat_pos, velocity) samples."""
+def score_to_events(score: Score, pitch_map: dict[int, int] | None = None,
+                    pitched: bool = False) -> tuple[list[int], list[tuple]]:
+    """Notes of a score -> AMT event tokens, plus (pitch, beat_pos, velocity) samples of the drums.
+
+    Only drum tracks by default; with `pitched`, other tracks too, as their
+    General MIDI program (AMT instrument = program, drums = 128).
+    """
     tpq = score.ticks_per_quarter
     beat_samples = []
     for track in score.tracks:
@@ -60,17 +65,18 @@ def score_to_events(score: Score, pitch_map: dict[int, int] | None = None) -> tu
     sec = score.to("second")
     notes = []
     for track in sec.tracks:
-        if not track.is_drum:
+        if not track.is_drum and not pitched:
             continue
+        instr = DRUMS if track.is_drum else track.program
         for n in track.notes:
-            pitch = pitch_map.get(n.pitch, n.pitch) if pitch_map else n.pitch
+            pitch = pitch_map.get(n.pitch, n.pitch) if (pitch_map and track.is_drum) else n.pitch
             t = round(n.time * TIME_RESOLUTION)
             d = min(max(round(n.duration * TIME_RESOLUTION), 1), MAX_DUR - 1)
-            notes.append((t, d, pitch))
+            notes.append((t, instr * MAX_PITCH + pitch, d))
     notes.sort()
     events = []
-    for t, d, p in notes:
-        events += [TIME_OFFSET + t, DUR_OFFSET + d, NOTE_OFFSET + DRUMS * MAX_PITCH + p]
+    for t, note, d in notes:
+        events += [TIME_OFFSET + t, DUR_OFFSET + d, NOTE_OFFSET + note]
     return events, beat_samples
 
 

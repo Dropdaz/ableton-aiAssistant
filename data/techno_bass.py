@@ -1,0 +1,86 @@
+"""Rule-based techno basslines (seed bars for the model, and a fallback).
+
+  hypnotic     rolling 16ths on the root, octave jumps, slow note changes
+  hard_groove  off-beat bass ("and" of every beat) with syncopated pickups
+  industrial   dark 16th rumble avoiding the kick, phrygian half-step moves
+
+Pitches stay in a bass range (MIDI 28-52) of the chosen key and scale.
+"""
+
+import random
+
+from symusic import Note, Score, Tempo, Track
+
+NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+SCALES = {
+    "minor": (0, 2, 3, 5, 7, 8, 10),
+    "phrygian": (0, 1, 3, 5, 7, 8, 10),
+    "dorian": (0, 2, 3, 5, 7, 9, 10),
+}
+STYLE_SCALE = {"hypnotic": "minor", "hard_groove": "dorian", "industrial": "phrygian"}
+BASS_PROGRAM = 38           # General MIDI "Synth Bass 1" (0-based)
+BASS_RANGE = (28, 52)
+TPQ = 480
+STEP = TPQ // 4
+
+
+def parse_key(key: str) -> int:
+    """'A', 'f#', 'Bb' -> pitch class (0 = C)."""
+    k = key.strip()
+    k = k[:1].upper() + k[1:]
+    k = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}.get(k, k)
+    if k not in NOTE_NAMES:
+        raise ValueError(f"unknown key {key!r}; use one of {NOTE_NAMES} (or flats like Bb)")
+    return NOTE_NAMES.index(k)
+
+
+def scale_pitches(root_pc: int, scale: str, lo: int = BASS_RANGE[0], hi: int = BASS_RANGE[1]) -> tuple[int, ...]:
+    steps = SCALES[scale]
+    return tuple(p for p in range(lo, hi + 1) if (p - root_pc) % 12 in steps)
+
+
+def root_pitch(root_pc: int) -> int:
+    """The root in the low octave of the bass range (E1..D#2)."""
+    p = BASS_RANGE[0] + (root_pc - BASS_RANGE[0]) % 12
+    return p
+
+
+def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: str | None = None) -> Score:
+    rng = random.Random(seed)
+    root_pc = parse_key(key)
+    scale = scale or STYLE_SCALE[style]
+    root = root_pitch(root_pc)
+    degrees = SCALES[scale]
+    fifth = root + 7
+    alt = [root + degrees[i] for i in (2, 3, 4, 6)]          # 3rd, 4th, 5th, 7th
+    track = Track("Bass", BASS_PROGRAM, False)
+
+    def add(step, pitch, length, vel):
+        track.notes.append(Note(round(step * STEP), max(1, round(length * STEP)), pitch, vel))
+
+    for bar in range(bars):
+        base = bar * 16
+        if style == "hypnotic":
+            note = root if (bar // 4) % 2 == 0 else rng.choice([root, fifth - 12 if fifth - 12 >= BASS_RANGE[0] else root])
+            for s in range(16):
+                if s % 4 == 0 and rng.random() < 0.8:
+                    continue                                 # leave room for the kick
+                pitch = note + 12 if s % 8 == 6 and rng.random() < 0.5 else note
+                add(base + s, pitch, 0.8, 90 if s % 2 else 105)
+        elif style == "hard_groove":
+            for beat in range(4):
+                add(base + beat * 4 + 2, root, 1.6, 110)
+                if rng.random() < 0.35:
+                    add(base + beat * 4 + 3, rng.choice(alt), 0.8, 85)
+            if bar % 4 == 3:
+                add(base + 15, rng.choice(alt + [root + 12]), 0.9, 100)
+        else:  # industrial
+            move = root + (1 if bar % 4 == 3 else 0)
+            for s in range(16):
+                if s % 4 == 0:
+                    continue                                 # the kick owns the downbeats
+                add(base + s, move if rng.random() < 0.85 else root + 12, 0.7, rng.choice([95, 110, 120]))
+    score = Score(TPQ)
+    score.tempos.append(Tempo(0, float(bpm)))
+    score.tracks.append(track)
+    return score
