@@ -34,19 +34,17 @@ from model.velocity import DEFAULT_STATS, VelocityModel  # noqa: E402
 from techno_patterns import PHRASE, STYLES, generate_piece  # noqa: E402
 
 TPQ = 480
+FINETUNED = ROOT / "checkpoints" / "amt-techno"
+DEFAULT_MODEL = str(FINETUNED) if (FINETUNED / "config.json").exists() else "stanford-crfm/music-small-800k"
 
 
 def seed_bars(style: str, seed: int, bars: int, bpm: int | None) -> tuple[Score, int]:
-    """`bars` bars from the fullest phrase of a rule-based piece, starting at time 0."""
-    for attempt in range(100):
-        score, meta = generate_piece(style, seed + attempt * 1000)
-        if bpm is None or attempt == 99:
-            break
-        lo, hi = STYLES[style]["bpm"]
-        if not lo <= bpm <= hi:
-            break
-        if meta["bpm"] == bpm:
-            break
+    """`bars` bars from the fullest phrase of a rule-based piece, starting at time 0.
+
+    Patterns are written in beats, so any tempo can be imposed afterwards
+    (only the few ms of humanization jitter were tied to the original tempo).
+    """
+    score, meta = generate_piece(style, seed)
     tpq = score.ticks_per_quarter
     start = 2 * PHRASE * 4 * tpq                      # phrase 3: every layer playing
     clip = score.clip(start, start + bars * 4 * tpq, clip_end=False).shift_time(-start)
@@ -91,13 +89,32 @@ def bar_repetition(score: Score) -> float:
     return same / max(1, len(keys) - 1)
 
 
+def generate(model, velocity: VelocityModel, style: str, bars: int = 16, seed_bars_n: int = 4,
+             bpm: int | None = None, seed: int = 0, top_p: float = 0.95, temperature: float = 1.0,
+             quantize: float = 0.5) -> tuple[Score, dict]:
+    """One techno drum track: rule-based seed bars continued by the model."""
+    if not 1 <= seed_bars_n < bars:
+        raise ValueError("need 1 <= seed bars < bars")
+    rng = random.Random(seed)
+    prompt, bpm = seed_bars(style, seed, seed_bars_n, bpm)
+    events, _ = score_to_events(prompt)
+    sec_per_bar = 4 * 60 / bpm
+    t0 = time.time()
+    result = continue_events(model, events, seed_bars_n * sec_per_bar, bars * sec_per_bar,
+                             SamplingConfig(top_p=top_p, temperature=temperature), seed=seed)
+    score = events_to_score(result, bpm, quantize, velocity, rng)
+    info = {"style": style, "bpm": bpm, "bars": bars, "seed": seed, "hits": len(score.tracks[0].notes),
+            "bar_repetition": round(bar_repetition(score), 3), "seconds": round(time.time() - t0, 1)}
+    return score, info
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--style", choices=list(STYLES), default="hard_groove")
     p.add_argument("--bpm", type=int, default=None, help="default: chosen by the style")
     p.add_argument("--bars", type=int, default=16, help="total length, including the seed bars")
     p.add_argument("--seed-bars", type=int, default=4)
-    p.add_argument("--model", default="stanford-crfm/music-small-800k", help="HF id or fine-tuned folder")
+    p.add_argument("--model", default=DEFAULT_MODEL, help="HF id or fine-tuned folder")
     p.add_argument("--num", type=int, default=1)
     p.add_argument("--top-p", type=float, default=0.95)
     p.add_argument("--temperature", type=float, default=1.0)
@@ -116,23 +133,16 @@ def main() -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     for i in range(args.num):
-        seed = args.seed + i
-        rng = random.Random(seed)
-        prompt, bpm = seed_bars(args.style, seed, args.seed_bars, args.bpm)
-        events, _ = score_to_events(prompt)
-        sec_per_bar = 4 * 60 / bpm
-        t0 = time.time()
-        result = continue_events(model, events, args.seed_bars * sec_per_bar, args.bars * sec_per_bar,
-                                 SamplingConfig(top_p=args.top_p, temperature=args.temperature), seed=seed)
-        score = events_to_score(result, bpm, args.quantize, velocity, rng)
-        name = out / f"{args.style}_{bpm}bpm_{seed:03d}.mid"
+        score, info = generate(model, velocity, args.style, args.bars, args.seed_bars, args.bpm,
+                               args.seed + i, args.top_p, args.temperature, args.quantize)
+        name = out / f"{args.style}_{info['bpm']}bpm_{info['seed']:03d}.mid"
         score.dump_midi(name)
-        print(f"{name}: {len(score.tracks[0].notes)} hits, {args.bars} bars, "
-              f"bar repetition {bar_repetition(score):.2f}, {time.time() - t0:.0f}s")
+        print(f"{name}: {info['hits']} hits, {args.bars} bars, "
+              f"bar repetition {info['bar_repetition']:.2f}, {info['seconds']:.0f}s")
         if args.ableton or args.ableton_dry_run:
             from ableton.client import AbletonClient, send_midi_file
             with AbletonClient(dry_run=args.ableton_dry_run) as live:
-                r = send_midi_file(live, name, track_name=f"AI {args.style} {bpm}",
+                r = send_midi_file(live, name, track_name=f"AI {args.style} {info['bpm']}",
                                    drum_kit=args.drum_kit, set_tempo=(i == 0))
             print(f"  -> Live: track {r['track_index']}, slot {r['clip_index']}, {r['notes']} notes")
 
