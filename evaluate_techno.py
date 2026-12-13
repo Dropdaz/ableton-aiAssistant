@@ -15,14 +15,12 @@ Usage:
 
 import argparse
 import json
-import random
 import statistics
 import time
 from pathlib import Path
 
-from generate_techno import events_to_score, seed_bars  # also puts data/ on sys.path
-from amt_dataset import score_to_events
-from model.amt import SamplingConfig, continue_events, load_model
+from generate_techno import generate  # also puts data/ on sys.path
+from model.amt import load_model
 from model.velocity import VelocityModel
 from techno_patterns import STYLES
 
@@ -64,23 +62,22 @@ def main() -> None:
     p.add_argument("--seed-bars", type=int, default=4)
     p.add_argument("--top-p", type=float, default=0.95)
     p.add_argument("--out", default="generated/eval")
+    p.add_argument("--lock", default="", help="structure mode, e.g. kick (see generate_techno.py)")
     args = p.parse_args()
 
     velocity = VelocityModel.load()
+    lock = tuple(x for x in args.lock.split(",") if x)
     results = {}
     for model_name in args.models:
         model = load_model(model_name)
-        tag = Path(model_name).name
+        tag = Path(model_name).name + (f"+lock-{'-'.join(lock)}" if lock else "")
         for style in STYLES:
             rows = []
             for seed in range(args.seeds):
-                prompt, bpm = seed_bars(style, 10_000 + seed, args.seed_bars, None)
-                events, _ = score_to_events(prompt)
-                spb = 4 * 60 / bpm
                 t0 = time.time()
-                out = continue_events(model, events, args.seed_bars * spb, args.bars * spb,
-                                      SamplingConfig(top_p=args.top_p), seed=seed)
-                score = events_to_score(out, bpm, 0.0, velocity, random.Random(seed))
+                score, info = generate(model, velocity, style, args.bars, args.seed_bars, None, 10_000 + seed,
+                                       args.top_p, 1.0, quantize=0.0, max_kickless_bars=None, lock=lock)
+                bpm = info["bpm"]
                 path = Path(args.out) / tag / f"{style}_{seed}.mid"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 score.dump_midi(path)

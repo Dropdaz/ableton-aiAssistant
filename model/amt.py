@@ -15,8 +15,8 @@ How the reference sampler sees the context, and how we keep it cache friendly:
   window fixed until it is full, then jump it forward by half and rebuild the
   cache once. Between jumps the offset is constant and the cache stays valid.
 
-Only autoregressive continuation is implemented (no anticipated controls),
-which is what the techno generator needs.
+Anticipated controls are supported for "structure mode": fixed parts (say,
+the kick) are revealed to the model 5 s ahead and it plays around them.
 """
 
 from dataclasses import dataclass
@@ -24,8 +24,8 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from anticipation import ops
-from anticipation.config import MAX_PITCH, TIME_RESOLUTION
-from anticipation.vocab import (AUTOREGRESS, DUR_OFFSET, MAX_DUR,
+from anticipation.config import DELTA, MAX_PITCH, TIME_RESOLUTION
+from anticipation.vocab import (ANTICIPATE, ATIME_OFFSET, AUTOREGRESS, CONTROL_OFFSET, DUR_OFFSET, MAX_DUR,
                                 MAX_TIME, NOTE_OFFSET, REST, TIME_OFFSET)
 
 DRUM_INSTR = 128
@@ -39,9 +39,10 @@ class SamplingConfig:
     temperature: float = 1.0
     drums_only: bool = True       # forbid notes of any instrument other than drums
     max_events: int = 4000        # hard stop, in case the model never reaches end_time
+    exclude_pitches: tuple = ()   # drum pitches the model may not play (e.g. given as controls)
 
 
-def _candidates(slot: int, min_rel_time: int, drums_only: bool) -> torch.Tensor:
+def _candidates(slot: int, min_rel_time: int, drums_only: bool, exclude: tuple = ()) -> torch.Tensor:
     """Token ids valid for this slot of the (time, duration, note) triple.
 
     Only these rows of the output layer are computed: the full vocabulary has
@@ -53,7 +54,7 @@ def _candidates(slot: int, min_rel_time: int, drums_only: bool) -> torch.Tensor:
         return torch.arange(DUR_OFFSET, DUR_OFFSET + MAX_DUR)
     if drums_only:
         lo = NOTE_OFFSET + DRUM_INSTR * MAX_PITCH
-        notes = torch.arange(lo, lo + MAX_PITCH)
+        notes = torch.tensor([lo + p for p in range(MAX_PITCH) if p not in exclude])
     else:
         notes = torch.arange(NOTE_OFFSET, REST)
     return torch.cat([notes, torch.tensor([REST])])
@@ -81,8 +82,9 @@ def _cache(out):
 class _Window:
     """The model's view of the sequence: a relativized slice plus its KV cache."""
 
-    def __init__(self, model, tokens: list[int]):
+    def __init__(self, model, tokens: list[int], flag: int = AUTOREGRESS):
         self.model = model
+        self.flag = flag
         self.head = model.get_output_embeddings().weight      # (vocab, d), tied to the input embeddings
         self.rebuild(tokens)
 
@@ -98,7 +100,7 @@ class _Window:
         history = tokens[start:]
         self.offset = ops.min_time(history, seconds=False) if history else 0
         rel = [t - self.offset if i % 3 == 0 else t for i, t in enumerate(history)]
-        self._run([AUTOREGRESS] + rel)
+        self._run([self.flag] + rel)
         self.length = len(history)
 
     def logits(self, candidates: torch.Tensor) -> torch.Tensor:
@@ -111,28 +113,46 @@ class _Window:
 
 @torch.no_grad()
 def continue_events(model, events: list[int], start_time: float, end_time: float,
-                    cfg: SamplingConfig | None = None, seed: int | None = None) -> list[int]:
+                    cfg: SamplingConfig | None = None, seed: int | None = None,
+                    controls: list[int] | None = None) -> list[int]:
     """Continue `events` (AMT event tokens) from `start_time` to `end_time` seconds.
 
-    Events after `start_time` in the input are dropped. Returns all events
-    (prompt + generated) up to `end_time`, without padding/REST tokens.
+    Events after `start_time` in the input are dropped. `controls` are events
+    (same encoding) the result must contain, e.g. a fixed kick part: they are
+    shown to the model DELTA (5 s) ahead of time, as in AMT's anticipation
+    training, and the model writes the rest around them. Returns all events
+    (prompt + generated + controls) up to `end_time`, without REST tokens.
     """
     cfg = cfg or SamplingConfig()
     generator = torch.Generator().manual_seed(seed) if seed is not None else None
     start = int(TIME_RESOLUTION * start_time)
     end = int(TIME_RESOLUTION * end_time)
+    delta = DELTA * TIME_RESOLUTION
 
-    tokens = ops.pad(ops.clip(events, 0, start, clip_duration=False, seconds=False), start)
-    current = ops.max_time(tokens, seconds=False)
-    window = _Window(model, tokens)
+    prompt = ops.pad(ops.clip(events, 0, start, clip_duration=False, seconds=False), start)
+    future = ops.clip(controls or [], start + 1, end - 1, clip_duration=False, seconds=False)
+    pending = [CONTROL_OFFSET + t for t in future]          # event tokens -> control tokens
+    tokens, pending = ops.anticipate(prompt, pending)
+    current = ops.max_time(prompt, seconds=False)
+    window = _Window(model, tokens, ANTICIPATE if future else AUTOREGRESS)
+
+    def next_control_time():
+        return pending[0] - ATIME_OFFSET if pending else float("inf")
 
     for _ in range(cfg.max_events):
+        while current >= next_control_time() - delta:       # reveal controls DELTA ahead
+            if window.length + 3 > MAX_HISTORY:
+                window.rebuild(tokens)
+            triple, pending = pending[:3], pending[3:]
+            for i, tok in enumerate(triple):
+                window.push(tok - window.offset if i == 0 else tok)
+            tokens.extend(triple)
         if window.length + 3 > MAX_HISTORY:
             window.rebuild(tokens)
         triple = []
         for slot in range(3):
             min_rel = max(start, current) - window.offset
-            cand = _candidates(slot, min_rel, cfg.drums_only)
+            cand = _candidates(slot, min_rel, cfg.drums_only, cfg.exclude_pitches)
             tok = int(cand[_sample(window.logits(cand), cfg, generator)])
             triple.append(tok)
             window.push(tok)
@@ -143,7 +163,8 @@ def continue_events(model, events: list[int], start_time: float, end_time: float
         tokens.extend(triple)
         current = new_time
 
-    return ops.unpad(tokens)
+    generated, _ = ops.split(tokens)
+    return ops.sort(ops.unpad(generated) + future)
 
 
 def load_model(name_or_path: str = "stanford-crfm/music-small-800k", device: str = "cpu"):

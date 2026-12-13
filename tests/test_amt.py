@@ -87,3 +87,26 @@ def test_ensure_kick_keeps_short_breakdowns_only():
     assert ensure_kick(s, max_gap_bars=2) == 8               # bars 2-3 refilled, 4-5 stay a breakdown
     kick_bars = {n.time // 1920 for n in s.tracks[0].notes if n.pitch == 36}
     assert kick_bars == {0, 1, 2, 3, 6, 7}
+
+
+def test_controls_are_kept_and_excluded_pitch_not_generated(tiny_model):
+    events, _ = score_to_events(drum_score(bars=4))              # kicks every beat, 120 BPM = 0.5 s
+    prompt = [t for i in range(0, len(events), 3) for t in events[i:i + 3] if events[i] < TIME_OFFSET + 200]
+    kicks = [t for i in range(0, len(events), 3) for t in events[i:i + 3]
+             if events[i + 2] == DRUM + 36 and events[i] > TIME_OFFSET + 200]
+    out = continue_events(tiny_model, prompt, 2.0, 7.9, SamplingConfig(max_events=300, exclude_pitches=(36,)),
+                          seed=0, controls=kicks)
+    out_kicks = [out[i] for i in range(0, len(out), 3) if out[i + 2] == DRUM + 36 and out[i] > TIME_OFFSET + 200]
+    assert out_kicks == kicks[0::3]                               # exactly the given kicks, none invented
+    assert out[0::3] == sorted(out[0::3])
+
+
+def test_structure_mode_keeps_rule_kicks(tiny_model):
+    from generate_techno import generate
+    vm = VelocityModel({})
+    score, info = generate(tiny_model, vm, "industrial", bars=6, seed_bars_n=2, seed=4, quantize=1.0,
+                           lock=("kick",))
+    kick_bars = {n.time // 1920 for n in score.tracks[0].notes if n.pitch == 36}
+    assert kick_bars and info["kicks_added"] == 0 and info["lock"] == ["kick"]
+    with pytest.raises(ValueError):
+        generate(tiny_model, vm, "industrial", bars=6, lock=("bass",))

@@ -9,7 +9,8 @@ Standard library only, bound to 127.0.0.1.
     curl -X POST http://127.0.0.1:8765/generate -d "{\\"style\\": \\"hypnotic\\", \\"bars\\": 16, \\"ableton\\": true}"
 
 POST /generate fields (all optional): style, bpm, bars, seed_bars, seed, top_p,
-temperature, quantize, ableton (send to the open set), drum_kit, dry_run.
+temperature, quantize, lock (e.g. ["kick"]: structure mode),
+ableton (send to the open set), drum_kit, dry_run.
 """
 
 import argparse
@@ -52,9 +53,13 @@ class Generator:
                     raise ValueError(f"{k} must be between {lo} and {hi}")
                 params[k] = int(v) if k in ("bars", "seed_bars", "bpm") else v
         seed = int(req.get("seed", time.time_ns() % 100000))
+        lock = req.get("lock") or []
+        if isinstance(lock, str):
+            lock = [x for x in lock.split(",") if x]
         with self.lock:
             score, info = generate(self.model, self.velocity, style, params["bars"], params["seed_bars"],
-                                   params["bpm"], seed, params["top_p"], params["temperature"], params["quantize"])
+                                   params["bpm"], seed, params["top_p"], params["temperature"], params["quantize"],
+                                   lock=tuple(lock))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"{style}_{info['bpm']}bpm_{seed:05d}.mid"
         score.dump_midi(path)
