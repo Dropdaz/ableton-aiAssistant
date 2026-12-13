@@ -86,6 +86,18 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-13 — Bassline and clip variation (first versions)
+- **Bass** (`generate_bass.py`, pretrained model, drums as anticipated controls). Problems found and fixed in the sampler:
+  1. With nothing forcing time forward, the model jumped straight to the last bars (training data always had an event, or a REST, at least every 1 s) → `max_gap` = 1 s.
+  2. It then filled bars with REST (bass "dropping out" for 4–6 bars) → no REST for the bass.
+  3. Without REST it stacked thousands of notes on one instant → `min_gap` = a 32nd note (monophonic).
+  4. The tonal centre drifted (riff on B in A dorian) → logit bonus for the root (1.5) and the fifth (0.5).
+  Result: steady riffs in key that leave space for the kick, after 1–3 hesitant bars. Needs ears.
+- **Structure mode bug:** a control exactly at the prompt's end was dropped, so the first kick after the seed bars was missing. Fixed; the structure-mode listening examples were regenerated (the evaluation table above is barely affected: one kick in 8 bars).
+- **Clip variation** (`continue_clip.py --mode vary --lock-kick`) on a 4-bar hard-groove loop: bar 1 almost identical (49/52 hits shared), then progressively thinner variations (37/49, 34/52, 32/50 shared).
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

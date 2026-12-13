@@ -82,6 +82,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 
 - **Remote Script** ([ableton/remote_script/MusicAI](ableton/remote_script/MusicAI)): a minimal control surface with a loopback socket server. Live's API is only used on Live's main thread. It never deletes or overwrites: clips go to empty slots, on new tracks by default.
 - **Client and tools:** [ableton/client.py](ableton/client.py) (MIDI file → new clip, dry run), [ableton/dev_console.py](ableton/dev_console.py), [ableton/install.py](ableton/install.py).
+- **Continue or vary your clips** ([continue_clip.py](continue_clip.py)): reads a drum clip from the open set (read-only), and the model continues it or plays a variation of the loop into a new clip (first step of phase 6).
 - **Local server** ([server/app.py](server/app.py)): keeps the model loaded and serves a small web page at `http://127.0.0.1:8765`.
 
 ## Repository layout
@@ -104,6 +105,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── finetune_amt.py          fine-tuning (Colab GPU)
 ├── generate_techno.py       style + tempo → techno drum .mid (optionally into Live)
 ├── generate_bass.py         drums + key → bassline locked to them
+├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
 ├── train.py, generate.py    baseline training and generation
 ├── ableton/
@@ -164,6 +166,7 @@ Then in Live: *Settings → Link, Tempo & MIDI → Control Surface → MusicAI* 
 
 ```powershell
 python generate_techno.py --style hypnotic --bars 16 --ableton --drum-kit 909
+python continue_clip.py --track 2 --clip 0 --mode vary --lock-kick   # variation of one of your clips, into a new clip
 python -m server.app             # or use the web page at http://127.0.0.1:8765
 python -m ableton.dev_console    # send raw commands by hand
 ```
