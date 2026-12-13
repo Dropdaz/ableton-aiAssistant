@@ -72,6 +72,20 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-13 — Structure mode (kick as anticipated control)
+- **Change:** `--lock kick`: the kick of the rule-based arrangement is given to the fine-tuned model as AMT anticipated controls (revealed 5 s ahead); the model plays everything else. Same 8 seeds per style as the previous entry.
+
+| Model | Style | Hits/bar (seed) | On grid | Kick 4x4 | Bar repetition | Distinct bars |
+|---|---|---|---|---|---|---|
+| fine-tuned + lock kick | hypnotic | 26.9 (28.9) | 1.00 | 0.98 | 0.64 | 0.36 |
+| fine-tuned + lock kick | hard groove | 51.6 (57.3) | 0.94 | 0.84* | 0.40 | 0.61 |
+| fine-tuned + lock kick | industrial | 39.1 (43.1) | 0.98 | 0.87* | 0.57 | 0.48 |
+
+  \* kick-less bars now come only from the arrangement's breakdowns (end of a phrase), not from the model.
+- **Conclusion:** the most varied setting so far (hypnotic distinct bars 0.27 → 0.36, hard groove 0.52 → 0.61) with structure under control. Made it the default in the web page. Density drops ~5–10% vs the seed bars: worth watching by ear.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**
