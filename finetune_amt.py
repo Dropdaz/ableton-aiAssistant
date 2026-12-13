@@ -63,6 +63,7 @@ def main() -> None:
     data_dir = Path(args.data_dir)
     train = np.load(data_dir / "train.npy")
     valid = np.load(data_dir / "valid.npy")
+    valid = valid[np.random.default_rng(1).permutation(len(valid))]   # mix sources in the eval subset
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 

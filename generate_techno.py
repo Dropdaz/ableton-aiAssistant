@@ -12,6 +12,7 @@
 Usage:
     python generate_techno.py --style hard_groove --bars 16
     python generate_techno.py --style hypnotic --bpm 128 --model checkpoints/amt-techno --num 4
+    python generate_techno.py --style industrial --ableton          # new clip in the open Live set
 """
 
 import argparse
@@ -105,6 +106,9 @@ def main() -> None:
     p.add_argument("--velocity-stats", default=str(DEFAULT_STATS))
     p.add_argument("--out-dir", default="generated/techno")
     p.add_argument("--device", default="cpu")
+    p.add_argument("--ableton", action="store_true", help="also send each result to the open Live set")
+    p.add_argument("--ableton-dry-run", action="store_true", help="print the Live commands instead")
+    p.add_argument("--drum-kit", default="", help="load the first Drum Rack kit whose name contains this")
     args = p.parse_args()
 
     model = load_model(args.model, args.device)
@@ -125,6 +129,12 @@ def main() -> None:
         score.dump_midi(name)
         print(f"{name}: {len(score.tracks[0].notes)} hits, {args.bars} bars, "
               f"bar repetition {bar_repetition(score):.2f}, {time.time() - t0:.0f}s")
+        if args.ableton or args.ableton_dry_run:
+            from ableton.client import AbletonClient, send_midi_file
+            with AbletonClient(dry_run=args.ableton_dry_run) as live:
+                r = send_midi_file(live, name, track_name=f"AI {args.style} {bpm}",
+                                   drum_kit=args.drum_kit, set_tempo=(i == 0))
+            print(f"  -> Live: track {r['track_index']}, slot {r['clip_index']}, {r['notes']} notes")
 
 
 if __name__ == "__main__":
