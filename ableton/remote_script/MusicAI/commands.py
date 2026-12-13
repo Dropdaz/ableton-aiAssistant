@@ -134,6 +134,22 @@ def add_notes(song, track_index, clip_index, notes, **_):
     return {"added": len(checked)}
 
 
+def get_clip_notes(song, track_index, clip_index, **_):
+    """Read a MIDI clip (read-only): its notes in beats, length, loop and name."""
+    clip = _midi_clip(song, track_index, clip_index)
+    length = float(clip.length)
+    if hasattr(clip, "get_notes_extended"):
+        raw = clip.get_notes_extended(0, 128, 0.0, max(length, float(getattr(clip, "loop_end", length))))
+        notes = [{"pitch": int(n.pitch), "start": float(n.start_time), "duration": float(n.duration),
+                  "velocity": float(n.velocity), "mute": bool(n.mute)} for n in raw]
+    else:  # fakes in tests: list of tuples
+        notes = [{"pitch": p, "start": st, "duration": d, "velocity": v, "mute": m} for p, st, d, v, m in clip.notes]
+    track = _track(song, track_index)
+    return {"name": clip.name, "length": length, "loop_start": float(getattr(clip, "loop_start", 0.0)),
+            "loop_end": float(getattr(clip, "loop_end", length)), "track_name": track.name,
+            "notes": sorted(notes, key=lambda n: (n["start"], n["pitch"]))}
+
+
 def fire_clip(song, track_index, clip_index, **_):
     _midi_clip(song, track_index, clip_index)
     _slot(_track(song, track_index), clip_index).fire()
@@ -169,7 +185,7 @@ def load_drum_kit(song, track_index, name_contains="", **_):
 
 
 COMMANDS = {f.__name__: f for f in (ping, get_session, set_tempo, create_midi_track, first_empty_slot,
-                                    create_clip, add_notes, fire_clip, load_drum_kit)}
+                                    create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit)}
 
 # Commands that change the set (the rest only read it).
 WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit"}

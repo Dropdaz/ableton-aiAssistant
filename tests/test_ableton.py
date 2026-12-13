@@ -175,3 +175,14 @@ def test_socket_server_end_to_end(monkeypatch):
     finally:
         stop.set()
         surface.disconnect()
+
+
+def test_get_clip_notes_reads_without_changing():
+    song = FakeSong()
+    run(song, "create_clip", track_index=1, length_beats=4, name="loop")
+    notes = [{"pitch": 36, "start": b, "duration": 0.25, "velocity": 110} for b in (3, 0, 2, 1)]
+    run(song, "add_notes", track_index=1, clip_index=0, notes=notes)
+    before = list(song.tracks[1].clip_slots[0].clip.notes)
+    r = run(song, "get_clip_notes", track_index=1, clip_index=0)["result"]
+    assert [n["start"] for n in r["notes"]] == [0, 1, 2, 3] and r["length"] == 4 and r["name"] == "loop"
+    assert song.tracks[1].clip_slots[0].clip.notes == before

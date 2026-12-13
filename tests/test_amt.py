@@ -113,3 +113,18 @@ def test_structure_mode_keeps_rule_kicks(tiny_model):
     assert kick_bars and info["kicks_added"] == 0 and info["lock"] == ["kick"]
     with pytest.raises(ValueError):
         generate(tiny_model, vm, "industrial", bars=6, lock=("bass",))
+
+
+def test_continue_loop_vary_and_continue(tiny_model):
+    from continue_clip import continue_loop, notes_to_score
+    notes = [{"pitch": 36, "start": b, "duration": 0.25, "velocity": 110} for b in range(4)] + \
+            [{"pitch": 42, "start": b + 0.5, "duration": 0.25, "velocity": 70} for b in range(4)]
+    loop = notes_to_score(notes, 128)
+    vm = VelocityModel({})
+    var = continue_loop(tiny_model, vm, loop, 4.0, "vary", bars=8, context_bars=2, lock_kick=True, seed=0,
+                        quantize=1.0)
+    kicks = sorted(n.time for n in var.tracks[0].notes if n.pitch == 36)
+    assert kicks == [0, 480, 960, 1440]                             # the loop's kick, kept
+    assert max(n.time for n in var.tracks[0].notes) < 4 * 480
+    cont = continue_loop(tiny_model, vm, loop, 4.0, "continue", bars=2, context_bars=1, seed=1)
+    assert all(n.time < 8 * 480 for n in cont.tracks[0].notes)

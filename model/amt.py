@@ -138,7 +138,7 @@ def continue_events(model, events: list[int], start_time: float, end_time: float
     delta = DELTA * TIME_RESOLUTION
 
     prompt = ops.pad(ops.clip(events, 0, start, clip_duration=False, seconds=False), start)
-    future = ops.clip(controls or [], start + 1, end - 1, clip_duration=False, seconds=False)
+    future = ops.clip(controls or [], start, end - 1, clip_duration=False, seconds=False)
     pending = [CONTROL_OFFSET + t for t in future]          # event tokens -> control tokens
     tokens, pending = ops.anticipate(prompt, pending)
     current = ops.max_time(prompt, seconds=False)
