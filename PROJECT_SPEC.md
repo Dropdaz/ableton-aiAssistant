@@ -201,7 +201,9 @@ Each phase ends with something that works and can be tested. Do not move to the 
 - Done: fine-tuning data (`data/amt_dataset.py`: synthetic techno + Groove MIDI in the pretraining format) and loop (`finetune_amt.py`, Colab T4).
 - Done: style and tempo conditioning **by prompt**: rule-based seed bars in the requested style and tempo, which the model continues (`generate_techno.py`). AMT has no velocity, so velocities are restored from per-(drum, 16th position) statistics (`model/velocity.py`).
 - Done: objective comparison script (`evaluate_techno.py`: density, grid, four-on-the-floor, bar repetition, distinct bars).
-- Next: control tokens for style/energy if prompting proves too weak.
+- Done: structure mode (`--lock kick`): rule-based parts as AMT anticipated controls, so the arrangement (breakdowns on phrase boundaries) comes from the rules and the variation from the model.
+- Done (first version): bassline locked to the drums (`generate_bass.py`): drums as anticipated controls, rule-based seed bars in the key, pretrained model restricted to the bass instrument, the scale, one note at a time, with a pull towards the root.
+- Next: listening tests; control tokens for style/energy if prompting proves too weak; a techno bass fine-tune if the pretrained bass is not convincing.
 
 **Acceptance:** generates 8–16 bar drum patterns in the requested style that vary instead of looping, judged against the baseline by simple metrics and by ear.
 

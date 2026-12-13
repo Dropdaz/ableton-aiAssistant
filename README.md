@@ -74,6 +74,8 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 - **Techno data** ([data/techno_patterns.py](data/techno_patterns.py)): a rule-based generator of hard groove, industrial and hypnotic drum tracks (layers entering per phrase, euclidean percussion motifs, mutations, fills, breakdowns, swing, humanization), since no open techno drum dataset exists.
 - **Fine-tuning** ([data/amt_dataset.py](data/amt_dataset.py), [finetune_amt.py](finetune_amt.py)): 900 synthetic techno tracks + the Groove MIDI Dataset, 2 epochs on a free Colab T4 (~40 min). Validation loss 0.49 → 0.32.
 - **Generation** ([generate_techno.py](generate_techno.py)): a few rule-based bars in the requested style and tempo act as the prompt; the model continues them with variation. Velocities are restored from per-drum, per-position statistics ([model/velocity.py](model/velocity.py)), since the base model has none. Optional quantization, and a safeguard that brings the kick back after long breakdowns.
+- **Structure mode** (`--lock kick`): the kick of the rule-based arrangement is given to the model as *anticipated controls* (the AMT feature it was trained for), so breakdowns land on phrase boundaries while the model plays everything else. The most varied setting so far.
+- **Bassline** ([generate_bass.py](generate_bass.py), [data/techno_bass.py](data/techno_bass.py)): the drums become anticipated controls, a couple of rule-based bass bars set key and style, and the pretrained model continues the bass in key and around the kick (monophonic, with a slight pull towards the root). First version: needs listening tests.
 - **Evaluation** ([evaluate_techno.py](evaluate_techno.py)): density, grid alignment, four-on-the-floor, bar repetition and distinct bars. Results are in [experiments/LOG.md](experiments/LOG.md).
 
 ### Phase 3 — built
@@ -93,6 +95,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 │   ├── tokenize_midi.py     REMI tokenization (baseline model)
 │   ├── roundtrip.py         MIDI → tokens → MIDI check
 │   ├── techno_patterns.py   rule-based techno drum generator (synthetic data, prompts)
+│   ├── techno_bass.py       rule-based techno basslines (seed bars)
 │   └── amt_dataset.py       fine-tuning data for the base model
 ├── model/
 │   ├── amt.py               fast sampler for the base model
@@ -100,6 +103,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 │   └── transformer.py, dataset.py, sampling.py   baseline model
 ├── finetune_amt.py          fine-tuning (Colab GPU)
 ├── generate_techno.py       style + tempo → techno drum .mid (optionally into Live)
+├── generate_bass.py         drums + key → bassline locked to them
 ├── evaluate_techno.py       objective comparison of models
 ├── train.py, generate.py    baseline training and generation
 ├── ableton/
@@ -144,7 +148,8 @@ Techno drums with the base model (first run downloads ~500 MB from Hugging Face)
 ```powershell
 python data/techno_patterns.py --per-style 300   # synthetic techno (needed for velocity stats and fine-tuning)
 python data/amt_dataset.py --groove-passes 3     # fine-tuning data + velocity statistics
-python generate_techno.py --style hard_groove --bars 16 --num 2
+python generate_techno.py --style hard_groove --bars 16 --num 2 --lock kick
+python generate_bass.py --drums generated/techno/hard_groove_137bpm_000.mid --style hard_groove --key A --seed-bars 4
 ```
 
 Fine-tuning runs on a GPU (Colab T4: `python finetune_amt.py --out-dir checkpoints/amt-techno`). When `checkpoints/amt-techno` exists, `generate_techno.py` and the server use it automatically.

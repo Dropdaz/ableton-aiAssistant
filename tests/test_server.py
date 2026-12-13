@@ -22,6 +22,7 @@ def server(tmp_path):
     gen.velocity = VelocityModel({})
     gen.out_dir = tmp_path
     gen.lock = threading.Lock()
+    gen._bass_model = gen.model
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(gen))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -51,5 +52,9 @@ def test_generate_writes_midi_and_validates(server):
     code, body = post(server + "/generate", {"style": "hypnotic", "bars": 2, "seed_bars": 1, "seed": 1, "dry_run": True})
     assert code == 200, body
     assert Path(body["result"]["file"]).exists() and body["result"]["ableton"]["beats"] >= 4
+    code, body = post(server + "/generate", {"style": "industrial", "bars": 3, "seed_bars": 1, "seed": 2,
+                                             "bass_key": "E", "dry_run": True})
+    assert code == 200, body
+    assert Path(body["result"]["bass"]["file"]).exists() and "ableton_bass" in body["result"]
     assert post(server + "/generate", {"style": "polka"})[0] == 400
     assert "bars" in post(server + "/generate", {"bars": 1000})[1]["error"]

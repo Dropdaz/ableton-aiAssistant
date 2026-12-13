@@ -9,7 +9,7 @@ Standard library only, bound to 127.0.0.1.
     curl -X POST http://127.0.0.1:8765/generate -d "{\\"style\\": \\"hypnotic\\", \\"bars\\": 16, \\"ableton\\": true}"
 
 POST /generate fields (all optional): style, bpm, bars, seed_bars, seed, top_p,
-temperature, quantize, lock (e.g. ["kick"]: structure mode),
+temperature, quantize, bass_key (e.g. "A": also a bassline), lock (e.g. ["kick"]: structure mode),
 ableton (send to the open set), drum_kit, dry_run.
 """
 
@@ -24,7 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from generate_bass import BASE_MODEL, generate_bass  # noqa: E402
 from generate_techno import DEFAULT_MODEL, STYLES, generate  # noqa: E402
+from symusic import Score, Tempo  # noqa: E402
 from model.amt import load_model  # noqa: E402
 from model.velocity import VelocityModel  # noqa: E402
 
@@ -39,6 +41,13 @@ class Generator:
         self.velocity = VelocityModel.load()
         self.out_dir = out_dir
         self.lock = threading.Lock()          # one generation at a time (CPU bound)
+        self._bass_model = None
+
+    def bass_model(self):
+        """The pretrained model plays bass (the drum fine-tune never saw any); loaded on first use."""
+        if self._bass_model is None:
+            self._bass_model = self.model if self.model_path == BASE_MODEL else load_model(BASE_MODEL)
+        return self._bass_model
 
     def run(self, req: dict) -> dict:
         style = req.get("style", "hard_groove")
@@ -64,12 +73,25 @@ class Generator:
         path = self.out_dir / f"{style}_{info['bpm']}bpm_{seed:05d}.mid"
         score.dump_midi(path)
         info["file"] = str(path)
+        bass_path = None
+        if req.get("bass_key"):
+            with self.lock:
+                track, binfo = generate_bass(self.bass_model(), score, style, str(req["bass_key"]),
+                                             seed_bars=min(4, params["bars"] - 1), seed=seed)
+            bass = Score(score.ticks_per_quarter)
+            bass.tempos.append(Tempo(0, float(info["bpm"])))
+            bass.tracks.append(track)
+            bass_path = path.with_name(path.stem + f"_bass_{binfo['key'].replace('#', 's')}.mid")
+            bass.dump_midi(bass_path)
+            info["bass"] = {**binfo, "file": str(bass_path)}
         if req.get("ableton") or req.get("dry_run"):
             from ableton.client import AbletonClient, send_midi_file
             with AbletonClient(dry_run=bool(req.get("dry_run"))) as live:
                 info["ableton"] = send_midi_file(live, path, track_name=f"AI {style} {info['bpm']}",
                                                  drum_kit=req.get("drum_kit"),
                                                  set_tempo=bool(req.get("set_tempo", False)))
+                if bass_path:
+                    info["ableton_bass"] = send_midi_file(live, bass_path, track_name=f"AI bass {req['bass_key']}")
         return info
 
 

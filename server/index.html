@@ -40,6 +40,12 @@
   <div class="row"><input id="quantize" type="range" min="0" max="1" step="0.1" value="0.5"><span id="qv">0.5</span></div>
   <label for="lock">Structure</label>
   <div class="row"><input id="lock" type="checkbox" checked> <span>keep the kick from the arrangement (breakdowns on phrase boundaries)</span></div>
+  <label for="bass">Bassline</label>
+  <select id="bass">
+    <option value="">none</option>
+    <option>C</option><option>C#</option><option>D</option><option>D#</option><option>E</option><option>F</option>
+    <option>F#</option><option>G</option><option>G#</option><option selected>A</option><option>A#</option><option>B</option>
+  </select>
   <label for="ableton">Send to Ableton</label>
   <div class="row"><input id="ableton" type="checkbox"> <input id="kit" placeholder="Drum Rack kit name (optional)"></div>
   <button id="go" type="submit">Generate</button>
@@ -53,10 +59,10 @@
     e.preventDefault();
     const body = {style: $("style").value, bars: Number($("bars").value),
                   temperature: Number($("temperature").value), quantize: Number($("quantize").value),
-                  ableton: $("ableton").checked, lock: $("lock").checked ? ["kick"] : [], drum_kit: $("kit").value || null};
+                  ableton: $("ableton").checked, lock: $("lock").checked ? ["kick"] : [], bass_key: $("bass").value || null, drum_kit: $("kit").value || null};
     if ($("bpm").value) body.bpm = Number($("bpm").value);
     $("go").disabled = true;
-    $("out").textContent = "Generating… (around a minute on CPU)";
+    $("out").textContent = "Generating… (one to three minutes on CPU)";
     try {
       const r = await fetch("/generate", {method: "POST", body: JSON.stringify(body)});
       const j = await r.json();
