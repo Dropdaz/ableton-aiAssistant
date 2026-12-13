@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MusicAI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --accent: #e8590c; }
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  p.sub { margin-top: 0; opacity: .7; }
+  form { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; align-items: center; }
+  label { font-weight: 600; }
+  input, select { font: inherit; padding: 5px 8px; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button { grid-column: 1 / -1; font: inherit; font-weight: 600; padding: 10px; border: 0; border-radius: 6px;
+           background: var(--accent); color: white; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  pre { background: rgba(127,127,127,.12); padding: 12px; border-radius: 6px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>MusicAI — techno drums</h1>
+<p class="sub">Generates a drum clip with the local model. With “Send to Ableton”, it appears as a new clip in the open set.</p>
+<form id="f">
+  <label for="style">Style</label>
+  <select id="style">
+    <option value="hypnotic">Hypnotic (125–135)</option>
+    <option value="hard_groove" selected>Hard groove (135–145)</option>
+    <option value="industrial">Industrial (130–150)</option>
+  </select>
+  <label for="bpm">Tempo</label>
+  <div class="row"><input id="bpm" type="number" min="60" max="200" placeholder="style default"></div>
+  <label for="bars">Bars</label>
+  <input id="bars" type="number" min="2" max="128" value="16">
+  <label for="temperature">Wildness</label>
+  <div class="row"><input id="temperature" type="range" min="0.7" max="1.3" step="0.05" value="1"><span id="tv">1.00</span></div>
+  <label for="quantize">Quantize</label>
+  <div class="row"><input id="quantize" type="range" min="0" max="1" step="0.1" value="0.5"><span id="qv">0.5</span></div>
+  <label for="ableton">Send to Ableton</label>
+  <div class="row"><input id="ableton" type="checkbox"> <input id="kit" placeholder="Drum Rack kit name (optional)"></div>
+  <button id="go" type="submit">Generate</button>
+</form>
+<pre id="out">Ready.</pre>
+<script>
+  const $ = id => document.getElementById(id);
+  $("temperature").oninput = e => $("tv").textContent = Number(e.target.value).toFixed(2);
+  $("quantize").oninput = e => $("qv").textContent = e.target.value;
+  $("f").onsubmit = async e => {
+    e.preventDefault();
+    const body = {style: $("style").value, bars: Number($("bars").value),
+                  temperature: Number($("temperature").value), quantize: Number($("quantize").value),
+                  ableton: $("ableton").checked, drum_kit: $("kit").value || null};
+    if ($("bpm").value) body.bpm = Number($("bpm").value);
+    $("go").disabled = true;
+    $("out").textContent = "Generating… (around a minute on CPU)";
+    try {
+      const r = await fetch("/generate", {method: "POST", body: JSON.stringify(body)});
+      const j = await r.json();
+      $("out").textContent = j.ok ? JSON.stringify(j.result, null, 1) : "Error: " + j.error;
+    } catch (err) {
+      $("out").textContent = "Error: " + err;
+    } finally {
+      $("go").disabled = false;
+    }
+  };
+</script>
+</body>
+</html>

@@ -37,6 +37,11 @@ def post(url, body):
         return e.code, json.loads(e.read())
 
 
+def test_web_page(server):
+    with urllib.request.urlopen(server + "/") as r:
+        assert b"MusicAI" in r.read()
+
+
 def test_health(server):
     with urllib.request.urlopen(server + "/health") as r:
         assert json.loads(r.read())["styles"] == ["hard_groove", "hypnotic", "industrial"]

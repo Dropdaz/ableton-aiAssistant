@@ -4,7 +4,7 @@ Interfaces (CLI, a future web page or Max for Live device) stay thin and talk
 to this server; the server talks to Ableton through the Remote Script.
 Standard library only, bound to 127.0.0.1.
 
-    python -m server.app                       # http://127.0.0.1:8765
+    python -m server.app                       # web page at http://127.0.0.1:8765
     curl http://127.0.0.1:8765/health
     curl -X POST http://127.0.0.1:8765/generate -d "{\\"style\\": \\"hypnotic\\", \\"bars\\": 16, \\"ableton\\": true}"
 
@@ -79,7 +79,14 @@ def make_handler(gen: Generator):
             self.wfile.write(data)
 
         def do_GET(self):
-            if self.path == "/health":
+            if self.path in ("/", "/index.html"):
+                data = (Path(__file__).parent / "index.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            elif self.path == "/health":
                 self._send(200, {"ok": True, "model": gen.model_path, "styles": sorted(STYLES)})
             else:
                 self._send(404, {"ok": False, "error": "not found"})

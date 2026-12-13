@@ -196,11 +196,12 @@ Each phase ends with something that works and can be tested. Do not move to the 
 ### Phase 2 — Model
 **Focus:** a model that generates good drum patterns in the target styles.
 - Done (baseline): hand-written Transformer, training loop, sampling, `generate.py`.
-- Adopt the pretrained Anticipatory Music Transformer as the base model (section 4.0); measure CPU generation speed on the laptop. Measured: 183 s for 4 bars with the original sampler (no KV cache) → write a fast sampler with Hugging Face's KV cache.
-- Rule-based generator of techno drum patterns (hard groove, industrial, hypnotic) with variation, fills and slow evolution: the missing techno data.
-- Fine-tune the base model on Colab with the Groove MIDI Dataset + generated techno patterns.
-- Style / tempo conditioning (prompts, control tokens or both).
-- Generation script: prompt or style → `.mid` on the beat grid.
+- Done: pretrained Anticipatory Music Transformer adopted as the base model (section 4.0). Its reference sampler needs 183 s for 4 bars on the laptop CPU; our sampler (`model/amt.py`: KV cache, jumping window, output layer only for valid tokens, drums-only constraint) is ~16x faster.
+- Done: rule-based generator of techno drum patterns (`data/techno_patterns.py`: hard groove, industrial, hypnotic) with layers, mutations, fills, breakdowns and slow evolution: the missing techno data.
+- Done: fine-tuning data (`data/amt_dataset.py`: synthetic techno + Groove MIDI in the pretraining format) and loop (`finetune_amt.py`, Colab T4).
+- Done: style and tempo conditioning **by prompt**: rule-based seed bars in the requested style and tempo, which the model continues (`generate_techno.py`). AMT has no velocity, so velocities are restored from per-(drum, 16th position) statistics (`model/velocity.py`).
+- Done: objective comparison script (`evaluate_techno.py`: density, grid, four-on-the-floor, bar repetition, distinct bars).
+- Next: control tokens for style/energy if prompting proves too weak.
 
 **Acceptance:** generates 8–16 bar drum patterns in the requested style that vary instead of looping, judged against the baseline by simple metrics and by ear.
 
@@ -210,6 +211,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 - Python client that sends commands: create MIDI track, create clip, write notes.
 - Small CLI: `generate --key Am --bpm 130 --style hypnotic --bars 8` → a new clip appears in the open set.
 - Terminal test client to debug without the model.
+
+**Status (2026-12-13):** written and tested outside Live (fake object model + real socket server): `ableton/remote_script/MusicAI` (own minimal Remote Script, decision 3), `ableton/client.py`, `ableton/dev_console.py`, `ableton/install.py`, `generate_techno.py --ableton`, and the local server `server/app.py` (standard library HTTP instead of FastAPI: no extra dependency). Pending: first test inside Live 12.2 by the author.
 
 **Acceptance:** a generation shows up as a new clip in the open set, without exporting files, and can be undone.
 
@@ -356,7 +359,7 @@ Conventions:
 > - Electronic MIDI datasets tend to be **less clean** than piano or classical ones, and the big ones (e.g. Lakh MIDI) **lack reliable genre labels**: filter, label, or use sources with genre (check availability and license). Curating a subset will probably be needed.
 > - Upside: electronic music is very **repetitive and loop-based**, which helps a small model produce coherent results.
 2. ~~Live version and OS~~ → **resolved: Live 12.2 Suite on Windows.** Max for Live also confirmed. Still pending: check which native devices this version includes.
-3. **Reuse the AbletonMCP Remote Script or write a minimal one** → before phase 3. Note: the AbletonMCP site says it is validated on Live 12.4.16 and supports Live 11 and 12; **test it on 12.2** (some features, like VST/AU support, are 12.3/12.4-only and don't affect this project, which uses native devices only).
+3. ~~Reuse the AbletonMCP Remote Script or write a minimal one~~ → **resolved: own minimal Remote Script** (`ableton/remote_script/MusicAI`), same loopback-socket idea, with a main-thread queue drained in `update_display`; GPL-3.0-or-later. Note: the AbletonMCP site says it is validated on Live 12.4.16 and supports Live 11 and 12; **test it on 12.2** (some features, like VST/AU support, are 12.3/12.4-only and don't affect this project, which uses native devices only).
 4. **Control-token vocabulary** (which styles and moods) → during phase 2.
 5. **Which native devices to prioritize** given the installed edition/version → before phase 5.
 
