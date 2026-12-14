@@ -107,14 +107,17 @@ def midi_hz(p):
     return 440.0 * 2 ** ((p - 69) / 12)
 
 
+_TABLES = {}
+
+
 def saw(freq, n, harmonics):
-    t = np.arange(n) / SR
-    out = np.zeros(n)
-    for k in range(1, harmonics + 1):
-        if freq * k > SR / 2.2:
-            break
-        out += np.sin(2 * np.pi * freq * k * t) / k
-    return out
+    """Band-limited saw (first `harmonics` partials) read from a one-period wavetable."""
+    harmonics = max(1, min(harmonics, int(SR / 2.2 / freq)))
+    if harmonics not in _TABLES:
+        ph = np.arange(4096) / 4096
+        _TABLES[harmonics] = sum(np.sin(2 * np.pi * k * ph) / k for k in range(1, harmonics + 1))
+    idx = (np.arange(n) * (freq / SR * 4096)).astype(np.int64) % 4096
+    return _TABLES[harmonics][idx]
 
 
 def bass(pitch, vel, dur):
@@ -148,8 +151,14 @@ def render(scores: list[Score], tail: float = 1.5) -> np.ndarray:
                 end = max(end, t + d)
     out = np.zeros((int((end + tail) * SR), 2))
     pan = {"drums": (1.0, 1.0), "bass": (1.0, 1.0), "pad": (0.8, 1.0)}
+    cache = {}
     for kind, t, d, p, v in events:
-        x = drum(p, v) if kind == "drums" else bass(p, v, d) if kind == "bass" else pad(p, v, d)
+        # identical hits are synthesized once: velocity in 32 steps, lengths in 10 ms steps
+        k = (kind, p, round(v * 32), 0 if kind == "drums" else round(d * 100))
+        if k not in cache:
+            vq, dq = k[2] / 32, k[3] / 100
+            cache[k] = drum(p, vq) if kind == "drums" else bass(p, vq, dq) if kind == "bass" else pad(p, vq, dq)
+        x = cache[k]
         i = int(t * SR)
         x = x[: len(out) - i]
         l, r = pan[kind]
