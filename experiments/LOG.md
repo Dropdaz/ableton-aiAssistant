@@ -107,6 +107,13 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — Song structure, Core Library presets, experimental style
+- **Presets:** the instrument chains now load presets that exist in the author's Live 12 Suite Core Library (checked by listing `Resources/Core Library/Devices`), e.g. hypnotic bass *Drift/Dub Techno Bass*, industrial bass *Wavetable/Granite Face*, hypnotic pad *Wavetable/Drifting Ambient Pad*, kits *909 Core Kit*, *AG Techno Kit*, *Lo-Fi Tech Kit*, *Glas Kit*. `load_device` accepts "Device/Preset" to search only inside that device's presets.
+- **Songs:** `build_song.py` (112 bars as 5 new scenes). The intro and outro reuse the kick and hats of the grooves, the breakdown keeps hats and percussion without kick/snare, and the automation is computed over the whole song then cut per clip.
+- **Experimental:** rule-based skeleton (euclidean kick always starting on 1, displaced backbeat, hats on a 3/5/6-step cycle and percussion on a 10/12/14-step cycle drifting against the bar, ratchets, scattered kick-less bars). In structure mode the kick, clap and snare come from the rules (the fine-tuned model never saw this style). Bar 0 is four-on-the-floor in fewer than half of the seeds by design.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

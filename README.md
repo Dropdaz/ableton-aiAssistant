@@ -21,7 +21,7 @@ The goal is the most capable tool possible on a ~€0 budget:
 
 ## Musical focus
 
-- **Techno:** hard groove, industrial and hypnotic. Experimental electronic comes later, once the model works on techno.
+- **Techno:** hard groove, industrial and hypnotic, plus **experimental electronic** (broken euclidean kicks, polymetric hats and percussion, ratchets; rule-based skeleton, the model plays around it).
 - **Drums first** (kick, hi-hats, percussion), then the bassline, then multitrack.
 - **Sound goal:** organic, enveloping textures with constant slow movement, humanized timing and space. The recent work of Skrillex is a style reference only, not something to copy. In this project that means automation, modulation, layered patches for native instruments and humanization, all produced as parameters and MIDI.
 
@@ -110,7 +110,8 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 - **Automation curves** ([automation/curves.py](automation/curves.py)): ramps, LFOs, smoothed noise and *organic* movement (slow sines of incommensurate periods plus noise, so nothing repeats bar after bar), simplified to a few points.
 - **Structure-aware lanes**: the energy of each bar is read from the drums (kick present, density). Filters open over each 8-bar phrase and close in breakdowns, reverb swells into drops, drive pushes at phrase ends, and the wavetable position drifts slowly (stepped for industrial).
 - **Pads and drones** ([data/techno_pad.py](data/techno_pad.py)): scale chords with staggered, breathing voices and a long drone, the enveloping layer under the groove.
-- **Full track** ([arrange.py](arrange.py)): drums (fine-tuned model, structure mode) + bass (model) + pad, each on a new track with a native device chain per style (e.g. industrial bass: Wavetable → Roar → Auto Filter; hypnotic pad: Wavetable → Auto Filter → Hybrid Reverb → Utility) and its automation. Writes the MIDI files and a session script; `--ableton` builds it in the open set, `--rules-only` skips the models (seconds).
+- **Full track** ([arrange.py](arrange.py)): drums (fine-tuned model, structure mode) + bass (model) + pad, each on a new track with a native device chain per style (e.g. industrial bass: Wavetable → Roar → Auto Filter; hypnotic pad: Wavetable → Auto Filter → Hybrid Reverb → Utility) and its automation. Writes the MIDI files and a session script; `--ableton` builds it in the open set, `--rules-only` skips the models (seconds). Instruments are Core Library presets checked in the Live 12 Suite install (e.g. *Drift/Dub Techno Bass*, *Wavetable/Drifting Ambient Pad*, kit *909 Core Kit*); `--from-dir` rewrites the script of an earlier run without generating again.
+- **Whole songs as scenes** ([build_song.py](build_song.py)): intro, groove A, breakdown, groove B and outro (112 bars) as new scenes at the end of the set, one clip per part and section, with automation computed over the whole song (the reverb swells into the return of the kick). Play it scene by scene or record it into the Arrangement.
 
 ### Phase 8 — built
 
@@ -141,6 +142,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
 ├── arrange.py               full track: drums + bass + pad, devices and automation
+├── build_song.py            whole song as scenes: intro, groove A, breakdown, groove B, outro
 ├── analyze.py               set report from Live, a .als file or a MIDI file
 ├── run_session.py           send a session-language script to Live
 ├── dump_devices.py          dump native device parameters, check the dictionary
@@ -210,7 +212,8 @@ python continue_clip.py --track 2 --clip 0 --mode vary --lock-kick   # variation
 python -m server.app             # or use the web page at http://127.0.0.1:8765
 python -m ableton.dev_console    # send raw commands by hand
 python analyze.py --live         # report of the open set (or --als "path\to\set.als")
-python arrange.py --style industrial --key E --ableton --kit 909   # full track with devices and automation
+python arrange.py --style industrial --key E --ableton   # 32-bar track with devices and automation
+python build_song.py --style hypnotic --key F --ableton  # whole song as new scenes (intro ... outro)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```
 

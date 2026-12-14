@@ -257,7 +257,7 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** generates filter/reverb/volume sweeps coherent with the music, written as real clip automation.
 
-**Status (2026-12-14):** built with rules, not learned: `automation/curves.py` (organic movement, structure-aware lanes driven by per-bar drum energy), `data/techno_pad.py`, and `arrange.py`, which builds drums + bass + pad with native device chains and their automation as a session script. Learning automation from the author's `.als` envelopes (the parser already extracts them) is the next step once there is listening feedback.
+**Status (2026-12-14):** built with rules, not learned: `automation/curves.py` (organic movement, structure-aware lanes driven by per-bar drum energy), `data/techno_pad.py`, and `arrange.py`, which builds drums + bass + pad with native device chains and their automation as a session script. Learning automation from the author's `.als` envelopes (the parser already extracts them) is the next step once there is listening feedback. `build_song.py` adds song structure: intro, groove A, breakdown, groove B and outro as new scenes, with automation computed over the whole song.
 
 ### Phase 8 — Interface and language
 **Focus:** user experience.
