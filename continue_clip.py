@@ -258,6 +258,9 @@ def main() -> None:
     p.add_argument("--quantize", type=float, default=0.5)
     p.add_argument("--out-dir", default="generated/continued")
     p.add_argument("--dry-run", action="store_true", help="Live mode: print the commands instead of writing")
+    p.add_argument("--kind", choices=["auto", "drums", "bass", "chords", "lead"], default="auto",
+                   help="what the clip is (auto: detected; a Drum Rack on the track means drums). Pitched clips "
+                        "use the base model and only vary / continue")
     args = p.parse_args()
 
     velocity = VelocityModel.load()
@@ -272,19 +275,41 @@ def main() -> None:
         loop = loop.resample(TPQ) if loop.ticks_per_quarter != TPQ else loop
         loop_beats = args.loop_beats or math.ceil(len_beats(loop) / 4) * 4
         name = Path(args.midi).stem
+        role = None if args.kind in ("auto", "drums") else args.kind
+        if args.kind == "auto" and not loop.tracks[0].is_drum:
+            notes = [{"pitch": n.pitch, "start": n.time / TPQ, "duration": n.duration / TPQ, "velocity": n.velocity}
+                     for n in loop.tracks[0].notes]
+            role = pitched_role(notes, loop_beats)
+        if role:
+            loop = notes_to_score([{"pitch": n.pitch, "start": n.time / TPQ, "duration": n.duration / TPQ,
+                                    "velocity": n.velocity} for n in loop.tracks[0].notes],
+                                  loop.tempos[0].qpm, ROLE_PROGRAM[role])
     else:
         from ableton.client import AbletonClient
         live = AbletonClient()
         live.__enter__()
         clip = live.call("get_clip_notes", track_index=args.track, clip_index=args.clip)
         bpm = live.call("get_session")["tempo"]
-        loop = notes_to_score(clip["notes"], bpm)
+        role = None if args.kind in ("auto", "drums") else args.kind
+        if args.kind == "auto":
+            role = pitched_role(clip["notes"], clip["length"])
+            devices = live.call("get_track_details", track_index=args.track)["devices"]
+            if any(d.get("drum_rack") for d in devices):
+                role = None
+        loop = notes_to_score(clip["notes"], bpm, ROLE_PROGRAM[role] if role else None)
         loop_beats = args.loop_beats or (clip["loop_end"] - clip["loop_start"]) or clip["length"]
         name = clip["name"] or f"track{args.track}_clip{args.clip}"
         print(f"Read '{name}' from track {args.track}: {len(clip['notes'])} notes, {loop_beats:g} beats at {bpm:g} BPM")
 
-    model = load_model(args.model)
-    if args.mode in ("fill", "infill"):
+    if role:
+        if args.mode not in ("vary", "continue"):
+            p.error(f"this clip looks like {role}: pitched clips can only be varied or continued")
+        from generate_bass import BASE_MODEL
+        print(f"pitched clip ({role}): the base model, the clip's own notes")
+        new = continue_pitched(load_model(BASE_MODEL), loop, loop_beats, args.mode, args.bars, args.context_bars,
+                               args.seed, args.top_p, args.temperature, args.quantize)
+    elif args.mode in ("fill", "infill"):
+        model = load_model(args.model)
         if args.mode == "fill":
             new = fill_loop(model, velocity, loop, loop_beats, lock_kick=args.lock_kick, seed=args.seed,
                             top_p=args.top_p, temperature=args.temperature, quantize=args.quantize)
@@ -294,6 +319,7 @@ def main() -> None:
             new = infill(model, velocity, loop, args.from_bar * 4.0, args.to_bar * 4.0, args.lock_kick,
                          args.seed, args.top_p, args.temperature, args.quantize)
     else:
+        model = load_model(args.model)
         new = continue_loop(model, velocity, loop, loop_beats, args.mode, args.bars, args.context_bars,
                             args.lock_kick, args.seed, args.top_p, args.temperature, args.quantize)
     out = Path(args.out_dir)
