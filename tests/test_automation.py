@@ -1,0 +1,58 @@
+import sys
+from pathlib import Path
+
+from automation.curves import (energy_per_bar, filter_lane, lfo, organic, ramp, sample, sections, simplify,
+                               space_lane, texture_lane, volume_fade)
+from session import language as L
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "data"))
+
+
+def test_shapes_and_simplify():
+    pts = sample(ramp(0.2, 0.8, 0, 16), 16, 0.5)
+    assert pts[0] == (0.0, 0.2) and pts[-1] == (16.0, 0.8)
+    assert simplify(pts) == [(0.0, 0.2), (16.0, 0.8)]          # a straight line needs 2 points
+    wave = sample(lfo(0.5, 0.4, 8), 32, 0.25)
+    assert max(v for _, v in wave) <= 0.9 + 1e-9 and min(v for _, v in wave) >= 0.1 - 1e-9
+    assert 4 < len(simplify(wave, 0.01)) < len(wave)
+    vals = [v for _, v in sample(organic(0.5, 0.3, seed=1), 128, 1.0)]
+    assert all(0 <= v <= 1 for v in vals) and max(vals) - min(vals) > 0.1   # moves, stays in range
+    assert len({round(v, 3) for v in vals[:16]}) > 8                        # never static
+
+
+def test_energy_and_sections():
+    notes = []
+    for bar in range(16):
+        notes += [{"pitch": 42, "start": bar * 4 + i * 0.5} for i in range(8)]
+        if not 8 <= bar < 12:                                           # bars 8-11: no kick
+            notes += [{"pitch": 36, "start": bar * 4 + b} for b in range(4)]
+    e = energy_per_bar(notes, 16)
+    assert e[0] == 1.0 and e[9] <= 0.5
+    secs = sections(e, phrase=4)
+    assert [s["kind"] for s in secs] == ["groove", "groove", "breakdown", "groove"]
+    f = dict(filter_lane(e, "hard_groove", 0, resolution=1.0))
+    before = [v for t, v in f.items() if 28 <= t < 32]
+    inside = [v for t, v in f.items() if 36 <= t < 44]
+    assert inside and before and min(before) > max(inside) - 0.05          # filter closes in the breakdown
+    s = space_lane(e, "hypnotic", 0)
+    assert all(0 <= v <= 1 for _, v in s) and s[-1][0] == 64
+
+
+def test_texture_and_fades():
+    tex = texture_lane(16, "industrial", 3)
+    assert tex[0][0] == 0 and tex[-1][0] == 64
+    assert volume_fade(8, fade_in_bars=2) == [(0.0, 0.0), (8.0, 0.85), (32.0, 0.85)]
+
+
+def test_arrange_rules_only_script(tmp_path):
+    from arrange import build_script, make_parts, score_notes
+    parts, bpm = make_parts("industrial", "E", 16, 1, rules_only=True, log=lambda *_: None)
+    assert set(parts) == {"drums", "bass", "pad"}
+    assert all(len(s.tracks) and s.note_num() > 0 for s in parts.values())
+    energy = energy_per_bar(score_notes(parts["drums"]), 16)
+    ops = build_script("industrial", "E", 16, bpm, {p: f"{p}.mid" for p in parts}, energy, 1, kit="909")
+    text = L.to_text(ops)
+    assert L.parse(text) == ops                                             # round trip
+    assert 'AUTOMATE drums mixer "send a"' in text and "DEVICE bass Roar" in text
+    autos = [o for o in ops if isinstance(o, L.AutomateOp)]
+    assert all(0 <= v <= 1 and 0 <= t <= 64 for o in autos for t, v in o.points)

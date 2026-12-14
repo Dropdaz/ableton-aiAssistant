@@ -9,6 +9,7 @@ values are 0..1 over the parameter's range.
     TRACK bass name="AI bass"                 # new MIDI track, called "bass" below
     DEVICE bass Wavetable                     # native device or preset, by browser name
     DEVICE bass "Auto Filter"
+    KIT drums "909"                           # first Drum Rack kit whose name contains "909"
     SET bass "Auto Filter" cutoff=0.35 resonance=0.2
     SET bass mixer volume=0.7
     CLIP bass length=16 name="riff"           # new clip in the first empty slot
@@ -52,6 +53,12 @@ class TrackOp:
 class DeviceOp:
     handle: str
     device: str
+
+
+@dataclass
+class KitOp:
+    handle: str
+    name_contains: str
 
 
 @dataclass
@@ -169,6 +176,9 @@ def parse(text: str) -> list:
         elif cmd == "DEVICE":
             need(2, "DEVICE handle device-name")
             ops.append(DeviceOp(known(args[0]), " ".join(args[1:])))
+        elif cmd == "KIT":
+            need(1, "KIT handle [name-part]")
+            ops.append(KitOp(known(args[0]), " ".join(args[1:])))
         elif cmd == "SET":
             need(3, "SET handle device control=value ...")
             values = {k: _num(v, line_no, k, 0, 1) for k, v in _kv(args[2:], line_no).items()}
@@ -230,6 +240,8 @@ def to_text(ops) -> str:
             lines.append(f"TRACK {op.handle}" + (f" name={_q(op.name)}" if op.name else ""))
         elif isinstance(op, DeviceOp):
             lines.append(f"DEVICE {op.handle} {_q(op.device)}")
+        elif isinstance(op, KitOp):
+            lines.append(f"KIT {op.handle} {_q(op.name_contains)}".rstrip())
         elif isinstance(op, SetOp):
             vals = " ".join(f"{k}={_f(round(v, 4))}" for k, v in op.values.items())
             lines.append(f"SET {op.handle} {_q(op.device)} {vals}")
@@ -242,7 +254,7 @@ def to_text(ops) -> str:
             lines.append(f"NOTES {op.handle} file={_q(op.path)}")
         elif isinstance(op, AutomateOp):
             pts = " ".join(f"{_f(round(t, 4))}:{_f(round(v, 4))}" for t, v in op.points)
-            lines.append(f"AUTOMATE {op.handle} {_q(op.device)} {op.control} {pts}")
+            lines.append(f"AUTOMATE {op.handle} {_q(op.device)} {_q(op.control)} {pts}")
         elif isinstance(op, FireOp):
             lines.append(f"FIRE {op.handle}")
     return "\n".join(lines) + "\n"

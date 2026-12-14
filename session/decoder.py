@@ -35,8 +35,10 @@ class _Track:
 
 
 class Decoder:
-    def __init__(self, live, base_dir: Path | None = None, log=print):
-        self.live, self.base_dir, self.log = live, base_dir or Path.cwd(), log
+    def __init__(self, live, base_dir: Path | None = None, log=print, strict: bool = True):
+        """strict=False: a control that no parameter matches is skipped with a warning."""
+        self.live, self.base_dir, self.log, self.strict = live, base_dir or Path.cwd(), log, strict
+        self.warnings = []
         self.tracks: dict[str, _Track] = {}
         self.dry = getattr(live, "dry_run", False)
 
@@ -82,6 +84,27 @@ class Decoder:
         if t.clip is None:
             raise DecodeError(f"{what} on {handle!r} needs a CLIP first")
 
+    def _lenient(self, fn, *args):
+        try:
+            return fn(*args)
+        except DecodeError as e:
+            if self.strict:
+                raise
+            self.warnings.append(str(e))
+            self.log(f"warning: {e} (skipped)")
+            return None
+
+    def _lenient_call(self, command, **params):
+        from ableton.client import LiveError
+        try:
+            return self.live.call(command, **params)
+        except LiveError as e:
+            if self.strict:
+                raise
+            self.warnings.append(str(e))
+            self.log(f"warning: {e} (skipped)")
+            return None
+
     # ------------------------------------------------------------ statements
     def run(self, ops) -> dict:
         for op in ops:
@@ -102,14 +125,25 @@ class Decoder:
             return
         t = self.tracks[op.handle]
         if isinstance(op, L.DeviceOp):
-            r = live.call("load_device", track_index=t.index, name=op.device)
+            r = self._lenient_call("load_device", track_index=t.index, name=op.device)
+            if r is None:
+                return
             idx = r.get("device_index")
             if idx is None:   # Live had not updated the device list yet
                 idx = len(live.call("get_track_details", track_index=t.index)["devices"]) - 1
             t.devices.append((op.device, idx))
+        elif isinstance(op, L.KitOp):
+            r = self._lenient_call("load_drum_kit", track_index=t.index, name_contains=op.name_contains)
+            if r is None:
+                return
+            t.devices.append(("Drum Rack", 0))
+            self.log(f"{op.handle}: loaded kit {r.get('loaded')}")
         elif isinstance(op, L.SetOp):
             for control, value in op.values.items():
-                dev, param = self._target(t, op.device, control)
+                target = self._lenient(self._target, t, op.device, control)
+                if target is None:
+                    continue
+                dev, param = target
                 live.call("set_device_parameter", track_index=t.index, device_index=dev, parameter=param,
                           value=value, normalized=True)
         elif isinstance(op, L.ClipOp):
@@ -133,7 +167,10 @@ class Decoder:
             t.pending.extend(notes)
         elif isinstance(op, L.AutomateOp):
             self._need_clip(t, op.handle, "AUTOMATE")
-            dev, param = self._target(t, op.device, op.control)
+            target = self._lenient(self._target, t, op.device, op.control)
+            if target is None:
+                return
+            dev, param = target
             live.call("add_automation", track_index=t.index, clip_index=t.clip, device_index=dev,
                       parameter=param, points=[[b, v] for b, v in op.points], normalized=True)
         elif isinstance(op, L.FireOp):
@@ -143,6 +180,6 @@ class Decoder:
             live.call("fire_clip", track_index=t.index, clip_index=t.clip)
 
 
-def run_script(live, text: str, base_dir: Path | None = None) -> dict:
+def run_script(live, text: str, base_dir: Path | None = None, strict: bool = True) -> dict:
     """Parse and execute a whole session script. Returns handle -> track/clip indexes."""
-    return Decoder(live, base_dir).run(L.parse(text))
+    return Decoder(live, base_dir, strict=strict).run(L.parse(text))
