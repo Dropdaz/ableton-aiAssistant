@@ -155,7 +155,8 @@ def say(argv) -> None:
         out = gen.prompt(req)["result"]
     except (ValueError, LiveError) as e:
         sys.exit(f"error: {e}")
-    print(out.get("text") or json.dumps(out, indent=1, ensure_ascii=False, default=str))
+    from server.app import describe
+    print(out.get("text") or describe(out) or json.dumps(out, indent=1, ensure_ascii=False, default=str))
 
 
 def main(argv=None) -> None:
