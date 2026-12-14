@@ -108,6 +108,31 @@ def check_log():
     return out
 
 
+def core_library() -> Path | None:
+    """Core Library folder of the newest Live 12 install found under ProgramData (Windows)."""
+    base = Path(os.environ.get("PROGRAMDATA", "C:/ProgramData")) / "Ableton"
+    libs = sorted(base.glob("Live 12*/Resources/Core Library")) if base.exists() else []
+    return libs[-1] if libs else None
+
+
+def check_presets(lib: Path | None = None):
+    """Every "Device/Preset" of the device chains and every drum kit exists in the Core Library."""
+    sys.path[:0] = [str(ROOT), str(ROOT / "data")]
+    from arrange import CHAINS, KITS
+    lib = lib or core_library()
+    if lib is None:
+        return [_line(WARN, "presets", "Live 12's Core Library not found (checked under ProgramData)")]
+    devices = {(p.parent.parent.name.lower() if p.parent.parent.name != "Instruments" else p.parent.name.lower(),
+                p.stem.lower()) for p in (lib / "Devices").rglob("*.adv")}
+    kits = {p.stem.lower() for p in lib.rglob("*.adg")}
+    missing = sorted({d for styles in CHAINS.values() for chain in styles.values() for d in chain
+                      if "/" in d and tuple(x.lower() for x in d.split("/", 1)) not in devices}
+                     | {f"kit {k}" for k in KITS.values() if k.lower() not in kits})
+    if missing:
+        return [_line(WARN, "presets", f"not in {lib}: {', '.join(missing)} (the bare device is loaded instead)")]
+    return [_line(OK, "presets", f"all device presets and kits found in {lib}")]
+
+
 def check_profiles():
     out = []
     for name, how in (("automation_profile.json", "automation habits"), ("harmony.json", "chord habits"),
@@ -125,7 +150,8 @@ def check_profiles():
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     results = []
-    for check in (check_packages, check_models, check_remote_script, check_live, check_log, check_profiles):
+    for check in (check_packages, check_models, check_remote_script, check_presets, check_live, check_log,
+                  check_profiles):
         try:
             results += check()
         except Exception as e:  # a broken check must not hide the others
