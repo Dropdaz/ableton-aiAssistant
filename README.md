@@ -242,6 +242,7 @@ python musicai.py harmony --als "My Song Project/My Song.als"   # your chord hab
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
 python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed
 python musicai.py doctor                                  # check the installation and the link to Live
+python musicai.py latest --play                           # the newest results; opens the last preview
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```

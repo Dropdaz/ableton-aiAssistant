@@ -10,6 +10,7 @@
     python musicai.py learn "My Song Project/My Song.als" other.als   # your automation habits
     python musicai.py personalize "My Song Project/My Song.als"   # learn your habits (sets only read)
     python musicai.py serve                                     # web page at http://127.0.0.1:8765
+    python musicai.py latest --play                             # the newest results, open the last preview
 
 Every subcommand except `say` forwards its arguments to the script it names
 (run `python musicai.py <command> --help` for its options).
@@ -46,9 +47,43 @@ COMMANDS = {
 
 def usage() -> str:
     lines = [__doc__.strip(), "", "Commands:", f"  {'say':14} a text command or description (English or Spanish)",
-             f"  {'personalize':14} learn your automation, harmony and groove from your .als sets (read only)"]
+             f"  {'personalize':14} learn your automation, harmony and groove from your .als sets (read only)",
+             f"  {'latest':14} the newest tracks and songs in generated/ (--play opens the last preview)"]
     lines += [f"  {name:14} {desc}" for name, (_, desc) in COMMANDS.items()]
     return "\n".join(lines)
+
+
+def latest(argv) -> list[Path]:
+    """The newest arrangements and songs (folders with session.txt / song.txt), newest first."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="musicai latest", description="List the newest results in generated/.")
+    ap.add_argument("-n", type=int, default=8)
+    ap.add_argument("--play", action="store_true", help="open the newest preview WAV in the default player")
+    args = ap.parse_args(argv)
+    scripts = [p for name in ("session.txt", "song.txt") for p in (ROOT / "generated").glob(f"**/{name}")]
+    scripts.sort(key=lambda p: -p.stat().st_mtime)
+    folders = list(dict.fromkeys(p.parent for p in scripts))[:args.n]
+    if not folders:
+        print("nothing generated yet: try  python musicai.py say \"canción hipnótica en Fa menor\"")
+        return []
+    import time
+    for f in folders:
+        wav = next((f / n for n in ("full_song.wav", "preview.wav") if (f / n).exists()), None)
+        when = time.strftime("%d %b %H:%M", time.localtime(max(p.stat().st_mtime for p in f.iterdir())))
+        print(f"{when}  {f.relative_to(ROOT)}" + (f"  ({wav.name})" if wav else ""))
+    if args.play:
+        wav = next((f / n for f in folders for n in ("full_song.wav", "preview.wav") if (f / n).exists()), None)
+        if wav is None:
+            print("no preview WAV yet")
+        else:
+            print(f"playing {wav}")
+            import os
+            if hasattr(os, "startfile"):
+                os.startfile(wav)                      # Windows: the default player
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(wav)])
+    return folders
 
 
 def personalize(argv) -> None:
@@ -133,6 +168,9 @@ def main(argv=None) -> None:
         return say(rest)
     if cmd == "personalize":
         return personalize(rest)
+    if cmd == "latest":
+        latest(rest)
+        return
     if cmd not in COMMANDS:
         sys.exit(f"unknown command {cmd!r}\n\n{usage()}")
     module = importlib.import_module(COMMANDS[cmd][0])

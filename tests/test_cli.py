@@ -47,3 +47,19 @@ def test_personalize(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert {p.name for p in tmp_path.iterdir()} == {"automation_profile.json", "harmony.json", "groove.json"}
     assert "swing +0.300" in out
+
+
+def test_latest_lists_newest_results(tmp_path, monkeypatch, capsys):
+    import musicai
+    for name, file in (("old", "session.txt"), ("new", "song.txt")):
+        d = tmp_path / "generated" / name
+        d.mkdir(parents=True)
+        (d / file).write_text("x")
+        (d / "preview.wav").write_text("x")
+    import os
+    import time
+    old = time.time() - 100
+    os.utime(tmp_path / "generated" / "old" / "session.txt", (old, old))
+    monkeypatch.setattr(musicai, "ROOT", tmp_path)
+    folders = musicai.latest([])
+    assert [f.name for f in folders] == ["new", "old"]
