@@ -29,7 +29,8 @@ class _Track:
     def __init__(self, index):
         self.index = index
         self.devices = []          # [(requested name, device index)]
-        self.clip = None           # clip slot index of the last CLIP
+        self.clip = None           # clip slot index of the last CLIP (or Arrangement clip index)
+        self.arrangement = False   # whether self.clip is an Arrangement clip
         self.pending = []          # notes waiting to be sent to self.clip
         self.params = {}           # device index -> (device type, [parameter names])
 
@@ -46,8 +47,13 @@ class Decoder:
     # ------------------------------------------------------------ helpers
     def _flush(self, t: _Track):
         for i in range(0, len(t.pending), NOTE_BATCH):
-            self.live.call("add_notes", track_index=t.index, clip_index=t.clip, notes=t.pending[i:i + NOTE_BATCH])
+            self.live.call("add_notes", track_index=t.index, clip_index=t.clip, notes=t.pending[i:i + NOTE_BATCH],
+                           **self._where(t))
         t.pending = []
+
+    @staticmethod
+    def _where(t: _Track) -> dict:
+        return {"arrangement": True} if t.arrangement else {}
 
     def _device_index(self, t: _Track, name: str) -> int:
         wanted = name.lower()
@@ -154,9 +160,13 @@ class Decoder:
         elif isinstance(op, L.ClipOp):
             if t.pending:
                 self._flush(t)
-            r = live.call("create_clip", track_index=t.index, length_beats=op.length, name=op.name,
-                          clip_index=self.scenes[op.scene] if op.scene else None)
-            t.clip = r["clip_index"]
+            if op.at is not None:
+                r = live.call("create_arrangement_clip", track_index=t.index, start_beats=op.at,
+                              length_beats=op.length, name=op.name)
+            else:
+                r = live.call("create_clip", track_index=t.index, length_beats=op.length, name=op.name,
+                              clip_index=self.scenes[op.scene] if op.scene else None)
+            t.clip, t.arrangement = r["clip_index"], op.at is not None
         elif isinstance(op, L.NoteOp):
             self._need_clip(t, op.handle, "NOTE")
             t.pending.append({"pitch": op.pitch, "start": op.start, "duration": op.duration,
@@ -178,9 +188,12 @@ class Decoder:
                 return
             dev, param = target
             self._lenient_call("add_automation", track_index=t.index, clip_index=t.clip, device_index=dev,
-                      parameter=param, points=[[b, v] for b, v in op.points], normalized=True)
+                               parameter=param, points=[[b, v] for b, v in op.points], normalized=True,
+                               **self._where(t))
         elif isinstance(op, L.FireOp):
             self._need_clip(t, op.handle, "FIRE")
+            if t.arrangement:
+                raise DecodeError("FIRE plays Session clips; the last CLIP of this track is in the Arrangement")
             if t.pending:
                 self._flush(t)
             live.call("fire_clip", track_index=t.index, clip_index=t.clip)

@@ -75,6 +75,8 @@
     <option value="song">Whole song as scenes (intro, groove A, breakdown, groove B, outro: 112 bars)</option>
     <option value="song:extended">Extended song with a peak section (144 bars)</option>
     <option value="song:dj">DJ version: 32-bar drums-only intro and outro (144 bars)</option></select>
+  <label for="a_arr">Songs</label>
+  <div class="row"><input id="a_arr" type="checkbox"> <span>lay songs out in the Arrangement instead of scenes (Live 12.1+)</span></div>
   <label for="a_rules">Fast mode</label>
   <div class="row"><input id="a_rules" type="checkbox"> <span>rules only, no model (seconds instead of minutes)</span></div>
   <label for="a_live">Send to Ableton</label>
@@ -215,7 +217,7 @@
     const body = {style: $("a_style").value, key: $("a_key").value,
                   rules_only: $("a_rules").checked, ableton: $("a_live").checked, kit: $("a_kit").value || null};
     if (!song) body.bars = Number($("a_bars").value);
-    else body.form = $("a_bars").value.split(":")[1] || "classic";
+    else { body.form = $("a_bars").value.split(":")[1] || "classic"; body.arrangement = $("a_arr").checked; }
     if ($("a_scale").value) body.scale = $("a_scale").value;
     if ($("a_bpm").value) body.bpm = Number($("a_bpm").value);
     call(song ? "/song" : "/arrange", body, btn(e.target), body.rules_only ? "Working…" : slow); };

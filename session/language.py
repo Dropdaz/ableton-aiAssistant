@@ -15,6 +15,7 @@ values are 0..1 over the parameter's range.
     CLIP bass length=16 name="riff"           # new clip in the first empty slot
     SCENE drop name="AI drop"                 # new scene at the end of the set
     CLIP bass length=64 scene=drop            # a clip in that scene's row
+    CLIP bass length=64 at=128                # a clip in the Arrangement, at beat 128 (Live 12.1+)
     NOTE bass A1 start=0 dur=0.5 vel=100      # into the track's last clip; C3 = 60
     NOTES bass file=generated/bass.mid        # all notes of a MIDI file
     AUTOMATE bass "Auto Filter" cutoff 0:0.2 32:0.8 64:0.3
@@ -82,6 +83,7 @@ class ClipOp:
     length: float
     name: str | None = None
     scene: str | None = None         # a SCENE handle: the clip goes to that scene's row
+    at: float | None = None          # beats: the clip goes to the Arrangement at that position
 
 
 @dataclass
@@ -204,8 +206,11 @@ def parse(text: str) -> list:
             scene = kv.get("scene")
             if scene is not None and scene not in scenes:
                 raise SessionSyntaxError(line_no, f"unknown scene {scene!r} (declare it with SCENE first)")
+            at = _num(kv["at"], line_no, "at", 0, 100000) if "at" in kv else None
+            if at is not None and scene is not None:
+                raise SessionSyntaxError(line_no, "CLIP takes scene= or at=, not both")
             ops.append(ClipOp(known(args[0]), _num(kv["length"], line_no, "length", 0.25, 4096), kv.get("name"),
-                              scene))
+                              scene, at))
         elif cmd == "NOTE":
             need(2, "NOTE handle pitch start=beats dur=beats [vel=1..127]")
             try:
@@ -266,7 +271,8 @@ def to_text(ops) -> str:
             lines.append(f"SCENE {op.handle}" + (f" name={_q(op.name)}" if op.name else ""))
         elif isinstance(op, ClipOp):
             lines.append(f"CLIP {op.handle} length={_f(op.length)}" + (f" name={_q(op.name)}" if op.name else "")
-                         + (f" scene={op.scene}" if op.scene else ""))
+                         + (f" scene={op.scene}" if op.scene else "")
+                         + (f" at={_f(op.at)}" if op.at is not None else ""))
         elif isinstance(op, NoteOp):
             lines.append(f"NOTE {op.handle} {pitch_name(op.pitch)} start={_f(op.start)} dur={_f(op.duration)} "
                          f"vel={_f(op.velocity)}")

@@ -13,7 +13,7 @@ Safety rules (PROJECT_SPEC.md section 7):
   passes force=True. Deleting is only allowed on those tracks.
 """
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
 
 class CommandError(Exception):
@@ -151,9 +151,38 @@ def _validate_notes(notes):
     return out
 
 
-def add_notes(song, track_index, clip_index, notes, **_):
+def _target_clip(song, track_index, clip_index, arrangement=False):
+    """A session clip (slot index) or, with arrangement=True, an Arrangement clip (its index)."""
+    if arrangement:
+        return _arrangement_clip(song, track_index, clip_index)
+    return _midi_clip(song, track_index, clip_index)
+
+
+def create_arrangement_clip(song, track_index, start_beats, length_beats, name=None, force=False, **_):
+    """Create an empty MIDI clip in the Arrangement (Live 12.1+), only on a track MusicAI created
+    in this session, and only where the track has no clip yet."""
+    track = _own_track(song, track_index, force)
+    if not hasattr(track, "create_midi_clip"):
+        raise CommandError("this Live version cannot create Arrangement clips from a script (Live 12.1+)")
+    for v, lo, hi in (("start_beats", 0, 100000), ("length_beats", 0.25, 4096)):
+        x = locals()[v]
+        if not isinstance(x, (int, float)) or not lo <= x <= hi:
+            raise CommandError("%s must be between %g and %g" % (v, lo, hi))
+    start, end = float(start_beats), float(start_beats) + float(length_beats)
+    for c in track.arrangement_clips:
+        if c.start_time < end - 1e-6 and start < c.end_time - 1e-6:
+            raise CommandError("track %d already has a clip at %g..%g: refusing to overlap"
+                               % (track_index, c.start_time, c.end_time))
+    clip = track.create_midi_clip(start, float(length_beats))
+    if name:
+        clip.name = str(name)[:100]
+    index = _index_of(list(track.arrangement_clips), clip)
+    return {"track_index": track_index, "clip_index": index, "start": start}
+
+
+def add_notes(song, track_index, clip_index, notes, arrangement=False, **_):
     """Add notes (beats) to an existing MIDI clip. Existing notes are kept."""
-    clip = _midi_clip(song, track_index, clip_index)
+    clip = _target_clip(song, track_index, clip_index, arrangement)
     checked = _validate_notes(notes)
     try:
         import Live  # only available inside Ableton
@@ -480,14 +509,14 @@ def set_device_parameter(song, track_index, device_index, parameter, value, norm
 
 
 def add_automation(song, track_index, clip_index, device_index, parameter, points, normalized=True,
-                   step=0.25, force=False, **_):
+                   step=0.25, force=False, arrangement=False, **_):
     """Write an automation envelope into a session clip.
 
     points: [[beat, value], ...] in clip time, linear in between. The envelope
     is drawn as steps of `step` beats (Live's API has no ramp primitive).
     """
     track = _own_track(song, track_index, force)
-    clip = _midi_clip(song, track_index, clip_index)
+    clip = _target_clip(song, track_index, clip_index, arrangement)
     p = _target_parameter(track, device_index, parameter)
     if not isinstance(points, list) or len(points) < 1:
         raise CommandError("points must be a non-empty list of [beat, value]")
@@ -547,12 +576,12 @@ COMMANDS = {f.__name__: f for f in (ping, get_session, set_tempo, create_midi_tr
                                     create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit,
                                     get_arrangement_clip_notes, get_track_details, get_device_parameters,
                                     get_selection, load_device, set_device_parameter, add_automation,
-                                    delete_device, delete_track, create_scene)}
+                                    delete_device, delete_track, create_scene, create_arrangement_clip)}
 
 # Commands that change the set (the rest only read it).
 WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit",
                   "load_device", "set_device_parameter", "add_automation", "delete_device", "delete_track",
-                  "create_scene"}
+                  "create_scene", "create_arrangement_clip"}
 
 
 def execute(song, request):

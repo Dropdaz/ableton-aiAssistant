@@ -168,6 +168,37 @@ def song_script(style, key, bpm, files: dict, energy, seed, kit="", profile=None
     return ops
 
 
+def as_arrangement(ops: list) -> list:
+    """The same song laid out in the Arrangement instead of scenes: each scene becomes a stretch of
+    the timeline as long as its longest clip, one after another from bar 1 (Live 12.1+)."""
+    order = [op.handle for op in ops if isinstance(op, L.SceneOp)]
+    length = {h: 0.0 for h in order}
+    for op in ops:
+        if isinstance(op, L.ClipOp) and op.scene:
+            length[op.scene] = max(length[op.scene], op.length)
+    start, t = {}, 0.0
+    for h in order:
+        start[h], t = t, t + length[h]
+    out = []
+    for op in ops:
+        if isinstance(op, L.SceneOp):
+            continue
+        if isinstance(op, L.ClipOp) and op.scene:
+            op = L.ClipOp(op.handle, op.length, op.name, None, start[op.scene])
+        out.append(op)
+    return out
+
+
+def send_song(live, script: Path, arrangement: bool = False, log=print) -> dict:
+    """Build a song.txt in Live, as scenes (default) or straight into the Arrangement."""
+    from session.decoder import Decoder
+    ops = L.parse(Path(script).read_text(encoding="utf-8"))
+    if arrangement:
+        ops = as_arrangement(ops)
+    dec = Decoder(live, base_dir=Path(script).parent, strict=False, log=log)
+    return {"tracks": dec.run(ops), "warnings": dec.warnings}
+
+
 def render_full(song: dict, bpm: float, form: str = "classic") -> Score:
     """All sections one after another in a single multi-track MIDI file (to listen without Live)."""
     SECTIONS = sections(form)
@@ -284,6 +315,8 @@ def main(argv=None):
     ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
     ap.add_argument("--ableton-dry-run", action="store_true")
+    ap.add_argument("--arrangement", action="store_true",
+                    help="with --ableton: lay the song out in the Arrangement instead of scenes (Live 12.1+)")
     ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier song folder "
                     "(rewrites song.txt and full_song.mid; no generation)")
     args = ap.parse_args(argv)
@@ -303,9 +336,8 @@ def main(argv=None):
     print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient
-        from arrange import send_arrangement
         with AbletonClient(dry_run=args.ableton_dry_run) as live:
-            r = send_arrangement(live, Path(info["script"]))
+            r = send_song(live, Path(info["script"]), args.arrangement)
         print("Live:", ", ".join(f"{h} -> track {x['track_index']}" for h, x in r["tracks"].items()))
         if r["warnings"]:
             print(f"{len(r['warnings'])} warnings (run dump_devices.py to check parameter names)")

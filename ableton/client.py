@@ -78,6 +78,9 @@ class AbletonClient:
             return {"loaded": params["name"], "device_index": self._fake_devices[params["track_index"]]}
         if command == "add_automation":
             return {"parameter": params["parameter"], "steps": 0}
+        if command == "create_arrangement_clip":
+            self._fake_arr = getattr(self, "_fake_arr", -1) + 1
+            return {"track_index": params["track_index"], "clip_index": self._fake_arr, "start": params["start_beats"]}
         if command == "create_scene":
             self._fake_scenes = getattr(self, "_fake_scenes", 7) + 1
             return {"scene_index": self._fake_scenes}

@@ -14,7 +14,8 @@ Endpoints (POST bodies are JSON objects, every field optional unless noted):
   POST /arrange              full track: style, key, scale, bars (8..32), bpm, seed, rules_only, kit,
                              ableton, dry_run
   POST /song                 whole track as new scenes (intro .. outro): style, key, scale, bpm, seed,
-                             form (classic, extended, dj), rules_only, kit, ableton, dry_run
+                             form (classic, extended, dj), arrangement (timeline instead of scenes,
+                             Live 12.1+), rules_only, kit, ableton, dry_run
   POST /analyze              als (path to a .als file) or, without it, the open set
   POST /vary                 track, clip (default: the selected clip), mode (vary|continue|fill|infill),
                              bars (continue), start_bar + end_bar (infill), lock_kick, seed, dry_run
@@ -214,7 +215,9 @@ class Generator:
                               str(req.get("kit") or ""), models, log=lambda *_: None,
                               profile=self.profile(req), form=form, harmony=self.harmony(req))
         if req.get("ableton") or req.get("dry_run"):
-            self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
+            from build_song import send_song
+            self._to_live(req, info, lambda live: send_song(live, Path(info["script"]), bool(req.get("arrangement")),
+                                                            log=lambda *_: None))
         info.update({"style": style, "key": key, "seed": seed})
         return info
 

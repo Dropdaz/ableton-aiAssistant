@@ -75,3 +75,32 @@ def test_breakdown_builds_up():
     assert roll[0].time == 14 * 4 * 480 and roll[-1].velocity > roll[0].velocity
     gaps = [b.time - a.time for a, b in zip(roll, roll[1:])]
     assert gaps[0] == 240 and gaps[-1] == 60                   # 8ths -> 32nds
+
+
+def test_song_in_the_arrangement(tmp_path, song):  # noqa: F811
+    from build_song import as_arrangement, send_song
+    info = write_song("hypnotic", "D", 5, tmp_path, rules_only=True, log=lambda *_: None)
+    ops = as_arrangement(L.parse(Path(info["script"]).read_text(encoding="utf-8")))
+    assert not any(isinstance(o, L.SceneOp) for o in ops)
+    starts = sorted({o.at for o in ops if isinstance(o, L.ClipOp)})
+    assert starts == [0, 64, 192, 256, 384]                       # bars 1, 17, 49, 65, 97
+    assert L.parse(L.to_text(ops)) == ops                         # at= round-trips
+    scenes = len(song.scenes)
+    send_song(Client(song), Path(info["script"]), arrangement=True, log=lambda *_: None)
+    assert len(song.scenes) == scenes                             # no new scenes
+    drums, bass = song.tracks[1], song.tracks[2]
+    assert [c.start_time for c in drums.arrangement_clips] == starts
+    assert [c.start_time for c in bass.arrangement_clips] == [64, 256]
+    assert drums.arrangement_clips[2].notes and bass.arrangement_clips[0].envelopes
+
+
+def test_arrangement_clip_refuses_overlap_and_foreign_tracks(song):  # noqa: F811
+    import pytest
+    from live_fakes import commands
+    with pytest.raises(commands.CommandError):
+        commands.create_arrangement_clip(song, 0, 0, 16)           # the user's track
+    t = commands.create_midi_track(song)["track_index"]
+    commands.create_arrangement_clip(song, t, 0, 16)
+    with pytest.raises(commands.CommandError, match="overlap"):
+        commands.create_arrangement_clip(song, t, 8, 16)
+    assert commands.create_arrangement_clip(song, t, 16, 16)["clip_index"] == 1

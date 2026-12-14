@@ -77,6 +77,16 @@ class Track:
     def delete_device(self, i):
         del self.devices[i]
 
+    @property
+    def arrangement_clips(self):
+        return sorted(getattr(self, "_arr", []), key=lambda c: c.start_time)
+
+    def create_midi_clip(self, start, length):
+        c = Clip(length)
+        c.start_time, c.end_time = start, start + length
+        self._arr = getattr(self, "_arr", []) + [c]
+        return c
+
 
 class View:
     def __init__(self):

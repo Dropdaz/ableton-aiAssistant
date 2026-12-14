@@ -51,3 +51,8 @@ def test_song_forms():
     assert parse_prompt("hypnotic dj tool in G")["params"]["form"] == "dj"
     r = parse_prompt("versión larga industrial en Mi")
     assert r["action"] == "song" and r["params"]["form"] == "extended"
+
+
+def test_song_in_the_timeline():
+    r = parse_prompt("canción hipnótica en Fa menor en el arrangement")
+    assert r["action"] == "song" and r["params"]["arrangement"] is True

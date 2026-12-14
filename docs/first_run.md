@@ -82,6 +82,8 @@ python musicai.py song --style industrial --key E --rules-only --ableton
 
 This adds five new scenes at the bottom (AI intro … AI outro) and three tracks.
 Fire the scenes one after another, or record them into the Arrangement.
+With `--arrangement` the song goes straight into the Arrangement (bar 1 onwards) instead of scenes. That
+needs Live 12.1 or later; otherwise the error says so.
 
 ## 7. With the models
 
