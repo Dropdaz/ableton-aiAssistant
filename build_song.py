@@ -21,6 +21,7 @@ Usage:
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -165,6 +166,41 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
             "sections": [n for n, _ in SECTIONS], "bars": sum(b for _, b in SECTIONS)}
 
 
+SONG_HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, song of \d+ sections, seed (\d+)")
+
+
+def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
+    """Rewrite song.txt and full_song.mid of an earlier song from its section MIDI files
+    (e.g. with a learned automation profile or a groove), without running the models again."""
+    folder = Path(folder)
+    script = folder / "song.txt"
+    m = SONG_HEADER.match(script.read_text(encoding="utf-8").splitlines()[0])
+    if not m:
+        raise ValueError(f"{script} has no song header")
+    style, key, scale, bpm, seed = m.groups()
+    bpm, seed = int(bpm), int(seed)
+    song, files, all_drums, offset = {}, {}, [], 0.0
+    for name, bars in SECTIONS:
+        song[name], files[name] = {}, {}
+        for part in ("drums", "bass", "pad"):
+            path = folder / f"{name.replace(' ', '_')}_{part}.mid"
+            if path.exists():
+                song[name][part] = Score(str(path))
+                files[name][part] = path.name
+        if groove:
+            from analysis.groove import apply
+            apply(song[name]["drums"], groove, skip_pitches=(35, 36))
+            song[name]["drums"].dump_midi(folder / files[name]["drums"])
+        all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
+        offset += bars * BEATS_PER_BAR
+    render_full(song, bpm).dump_midi(folder / "full_song.mid")
+    energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
+    ops = song_script(style, key, bpm, files, energy, seed, kit, profile)
+    header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}\n"
+    script.write_text(header + L.to_text(ops), encoding="utf-8")
+    return script
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--style", choices=list(STYLE_SCALE), default="hypnotic")
@@ -181,6 +217,8 @@ def main(argv=None):
     ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
     ap.add_argument("--ableton-dry-run", action="store_true")
+    ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier song folder "
+                    "(rewrites song.txt and full_song.mid; no generation)")
     args = ap.parse_args(argv)
     profile = None
     if args.profile:
@@ -188,8 +226,12 @@ def main(argv=None):
         profile = load(args.profile)
     import json
     groove = json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None
-    info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale, args.kit,
-                      profile=profile, groove=groove)
+    if args.from_dir:
+        info = {"script": str(resong(args.from_dir, args.kit, profile, groove)), "bars": sum(b for _, b in SECTIONS),
+                "bpm": "its", "sections": [n for n, _ in SECTIONS]}
+    else:
+        info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale,
+                          args.kit, profile=profile, groove=groove)
     print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

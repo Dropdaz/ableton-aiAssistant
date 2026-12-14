@@ -38,3 +38,14 @@ def test_song_goes_to_new_scenes(tmp_path, song):  # noqa: F811
     assert all(not s.has_clip for s in song.tracks[0].clip_slots)                        # user track untouched
     vol = pad.clip_slots[user_rows].clip.envelopes["Track Volume"].steps
     assert vol[0][2] < vol[-1][2]                                                        # intro fades in
+
+
+def test_resong_with_profile(tmp_path):
+    from build_song import resong
+    info = write_song("industrial", "E", 3, tmp_path, rules_only=True, log=lambda *_: None)
+    before = Path(info["script"]).read_text(encoding="utf-8")
+    profile = {"categories": {"filter": {"depth": 0.5, "hold_bars": 1, "ramp_bars": 1, "ramp_size": 0.2,
+                                         "ramp_up_share": 0.5, "hold_share": 0.5, "jumps_per_8_bars": 1}}}
+    after = resong(Path(info["dir"]), profile=profile).read_text(encoding="utf-8")
+    assert before.splitlines()[0] == after.splitlines()[0] and before != after
+    assert len(L.parse(after)) == len(L.parse(before))
