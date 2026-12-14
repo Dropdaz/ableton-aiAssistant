@@ -8,6 +8,7 @@ from analysis.key_detection import NOTE_NAMES, detect_key, detect_key_tracks
 from analysis.notes import describe_clip
 
 PITCHED_ROLES = {"bass", "chords", "lead"}
+DRUM_TRACK_WORDS = ("drum", "kick", "beat", "perc", "hat", "snare", "bateria", "batería")
 # key_detection scale name -> data/techno_bass.py scale name
 BASS_SCALES = {"minor": "minor", "dorian": "dorian", "phrygian": "phrygian", "major": None}
 
@@ -36,7 +37,8 @@ def analyze_set(live_set: dict) -> dict:
         }
         main = _main_clip(t)
         if main is not None:
-            desc = describe_clip(main["notes"], main["length"], drum_hint=t.get("drum_rack", False))
+            hint = t.get("drum_rack", False) or any(w in t["name"].lower() for w in DRUM_TRACK_WORDS)
+            desc = describe_clip(main["notes"], main["length"], drum_hint=hint)
             entry["main_clip"] = {"name": main["name"], "where": main["where"], **desc}
             all_notes = [n for c in t["clips"] for n in c["notes"] if not c.get("disabled")]
             if desc["role"] in PITCHED_ROLES:

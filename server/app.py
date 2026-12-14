@@ -1,20 +1,31 @@
-"""Local generation server: keeps the model loaded and answers JSON over HTTP.
+"""Local generation server: keeps the models loaded and answers JSON over HTTP.
 
-Interfaces (CLI, a future web page or Max for Live device) stay thin and talk
-to this server; the server talks to Ableton through the Remote Script.
-Standard library only, bound to 127.0.0.1.
+Interfaces (the web page, the CLI, a future Max for Live device) stay thin
+and talk to this server; the server talks to Ableton through the Remote
+Script. Standard library only, bound to 127.0.0.1.
 
     python -m server.app                       # web page at http://127.0.0.1:8765
-    curl http://127.0.0.1:8765/health
-    curl -X POST http://127.0.0.1:8765/generate -d "{\\"style\\": \\"hypnotic\\", \\"bars\\": 16, \\"ableton\\": true}"
 
-POST /generate fields (all optional): style, bpm, bars, seed_bars, seed, top_p,
-temperature, quantize, bass_key (e.g. "A": also a bassline), lock (e.g. ["kick"]: structure mode),
-ableton (send to the open set), drum_kit, dry_run.
+Endpoints (POST bodies are JSON objects, every field optional unless noted):
+  GET  /health
+  GET  /live                 session overview + current selection (needs Live)
+  POST /generate             drums: style, bpm, bars, seed_bars, seed, top_p, temperature, quantize,
+                             lock (["kick"]), bass_key, ableton, drum_kit, dry_run, set_tempo
+  POST /arrange              full track: style, key, scale, bars (8..32), bpm, seed, rules_only, kit,
+                             ableton, dry_run
+  POST /analyze              als (path to a .als file) or, without it, the open set
+  POST /vary                 track, clip (default: the selected clip), mode (vary|continue), bars,
+                             lock_kick, seed, dry_run
+  POST /accompany            part (bass|pad), track, clip (default: selection), key, scale, style,
+                             seed, dry_run
+  POST /transpose            track, clip (default: selection), semitones (required), dry_run
+  POST /prompt               text (required): a command or a description, see interface/prompt.py
+Results always go to NEW tracks or clips; the original material is only read.
 """
 
 import argparse
 import json
+import math
 import sys
 import threading
 import time
@@ -23,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "data"))
 
 from generate_bass import BASE_MODEL, generate_bass  # noqa: E402
 from generate_techno import DEFAULT_MODEL, STYLES, generate  # noqa: E402
@@ -32,6 +44,24 @@ from model.velocity import VelocityModel  # noqa: E402
 
 LIMITS = {"bars": (2, 128), "seed_bars": (1, 16), "bpm": (60, 200), "top_p": (0.5, 1.0),
           "temperature": (0.5, 1.5), "quantize": (0.0, 1.0)}
+SCALES = ("minor", "dorian", "phrygian")
+
+
+def _num(req, key, default, lo, hi, cast=float):
+    v = req.get(key)
+    if v is None:
+        return default
+    try:
+        v = cast(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number") from None
+    if not lo <= v <= hi:
+        raise ValueError(f"{key} must be between {lo} and {hi}")
+    return v
+
+
+def style_for_tempo(bpm: float) -> str:
+    return "hypnotic" if bpm < 134 else "industrial" if bpm >= 145 else "hard_groove"
 
 
 class Generator:
@@ -49,6 +79,12 @@ class Generator:
             self._bass_model = self.model if self.model_path == BASE_MODEL else load_model(BASE_MODEL)
         return self._bass_model
 
+    @staticmethod
+    def client(req):
+        from ableton.client import AbletonClient
+        return AbletonClient(dry_run=bool(req.get("dry_run")))
+
+    # ------------------------------------------------------------ drums
     def run(self, req: dict) -> dict:
         style = req.get("style", "hard_groove")
         if style not in STYLES:
@@ -56,10 +92,8 @@ class Generator:
         params = {"bars": 16, "seed_bars": 4, "bpm": None, "top_p": 0.95, "temperature": 1.0, "quantize": 0.5}
         for k in params:
             if req.get(k) is not None:
-                v = float(req[k])
                 lo, hi = LIMITS[k]
-                if not lo <= v <= hi:
-                    raise ValueError(f"{k} must be between {lo} and {hi}")
+                v = _num(req, k, None, lo, hi)
                 params[k] = int(v) if k in ("bars", "seed_bars", "bpm") else v
         seed = int(req.get("seed", time.time_ns() % 100000))
         lock = req.get("lock") or []
@@ -85,14 +119,206 @@ class Generator:
             bass.dump_midi(bass_path)
             info["bass"] = {**binfo, "file": str(bass_path)}
         if req.get("ableton") or req.get("dry_run"):
-            from ableton.client import AbletonClient, send_midi_file
-            with AbletonClient(dry_run=bool(req.get("dry_run"))) as live:
+            from ableton.client import send_midi_file
+            with self.client(req) as live:
                 info["ableton"] = send_midi_file(live, path, track_name=f"AI {style} {info['bpm']}",
                                                  drum_kit=req.get("drum_kit"),
                                                  set_tempo=bool(req.get("set_tempo", False)))
                 if bass_path:
                     info["ableton_bass"] = send_midi_file(live, bass_path, track_name=f"AI bass {req['bass_key']}")
         return info
+
+    # ------------------------------------------------------------ full track
+    def arrange(self, req: dict) -> dict:
+        from arrange import send_arrangement, write_arrangement
+        from techno_bass import parse_key
+        style = req.get("style", "hypnotic")
+        if style not in STYLES:
+            raise ValueError(f"style must be one of {sorted(STYLES)}")
+        key = str(req.get("key") or "F")
+        parse_key(key)
+        scale = req.get("scale")
+        if scale is not None and scale not in SCALES:
+            raise ValueError(f"scale must be one of {SCALES}")
+        bars = _num(req, "bars", 32, 8, 32, int)
+        bpm = _num(req, "bpm", None, 60, 200, int)
+        seed = int(req.get("seed", time.time_ns() % 100000))
+        models = {"drums": self.model, "velocity": self.velocity}
+        rules_only = bool(req.get("rules_only"))
+        with self.lock:
+            if not rules_only:
+                models["bass"] = self.bass_model()
+            info = write_arrangement(style, key, bars, seed, self.out_dir / "arrange", bpm, rules_only, scale,
+                                     str(req.get("kit") or ""), models, log=lambda *_: None)
+        if req.get("ableton") or req.get("dry_run"):
+            with self.client(req) as live:
+                info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
+        info.update({"style": style, "key": key, "bars": bars, "seed": seed})
+        return info
+
+    # ------------------------------------------------------------ reading the set
+    def analyze(self, req: dict) -> dict:
+        from analysis.report import analyze_set, format_report
+        if req.get("als"):
+            from analysis.als_parser import read_als
+            path = Path(str(req["als"]))
+            if path.suffix.lower() != ".als" or not path.is_file():
+                raise ValueError("als must be the path of an existing .als file")
+            live_set = read_als(path)
+        else:
+            from analysis.live_reader import read_live
+            with self.client({}) as live:
+                live_set = read_live(live)
+        report = analyze_set(live_set)
+        return {"report": report, "text": format_report(report)}
+
+    def live_overview(self) -> dict:
+        with self.client({}) as live:
+            return {"session": live.call("get_session"), "selection": live.call("get_selection")}
+
+    @staticmethod
+    def _selected(live, req) -> tuple[int, int]:
+        track, clip = req.get("track"), req.get("clip")
+        if track is None or clip is None:
+            sel = live.call("get_selection")
+            track = sel["track_index"] if track is None else track
+            clip = sel.get("clip_index") if clip is None else clip
+        if track is None or clip is None:
+            raise ValueError("no track/clip given and nothing selected in Live")
+        return int(track), int(clip)
+
+    def _read_clip(self, req):
+        """(track, clip, clip info, tempo) of the requested or selected clip (always read from Live)."""
+        with self.client({}) as live:
+            track, clip = self._selected(live, req)
+            info = live.call("get_clip_notes", track_index=track, clip_index=clip)
+            bpm = live.call("get_session")["tempo"]
+        if not [n for n in info["notes"] if not n.get("mute")]:
+            raise ValueError(f"clip {clip} of track {track} has no notes")
+        return track, clip, info, bpm
+
+    # ------------------------------------------------------------ editing existing material (phase 6)
+    def vary(self, req: dict) -> dict:
+        from ableton.client import score_to_clip_notes
+        from continue_clip import continue_loop, notes_to_score
+        mode = req.get("mode", "vary")
+        if mode not in ("vary", "continue"):
+            raise ValueError("mode must be vary or continue")
+        bars = _num(req, "bars", 8, 1, 64, int)
+        seed = int(req.get("seed", time.time_ns() % 100000))
+        track, clip, info, bpm = self._read_clip(req)
+        loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
+        with self.lock:
+            new = continue_loop(self.model, self.velocity, notes_to_score(info["notes"], bpm), loop_beats, mode,
+                                bars, lock_kick=bool(req.get("lock_kick")), seed=seed)
+        notes, length = score_to_clip_notes(new)
+        if mode == "vary":
+            length = loop_beats
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        path = self.out_dir / f"track{track}_clip{clip}_{mode}_{seed:05d}.mid"
+        new.dump_midi(path)
+        out = {"file": str(path), "notes": len(notes), "source": {"track": track, "clip": clip}}
+        if notes:
+            with self.client(req) as live:
+                c = live.call("create_clip", track_index=track, length_beats=length,
+                              name=f"{info['name'] or 'clip'} AI {mode}")
+                live.call("add_notes", track_index=track, clip_index=c["clip_index"], notes=notes)
+            out["ableton"] = {"track_index": track, "clip_index": c["clip_index"]}
+        return out
+
+    def accompany(self, req: dict) -> dict:
+        """A bassline or a pad for a clip of the set, in its key, on a NEW track."""
+        from arrange import part_ops, score_notes
+        from automation.curves import energy_per_bar
+        from continue_clip import loop_to, notes_to_score
+        from session import language as L
+        from session.decoder import Decoder
+        from techno_bass import parse_key
+        from techno_pad import pad
+        part = req.get("part", "bass")
+        if part not in ("bass", "pad"):
+            raise ValueError("part must be bass or pad")
+        scale = req.get("scale")
+        if scale is not None and scale not in SCALES:
+            raise ValueError(f"scale must be one of {SCALES}")
+        seed = int(req.get("seed", time.time_ns() % 100000))
+        track, clip, info, bpm = self._read_clip(req)
+        key = req.get("key")
+        if not key:                       # the set's key, from the analysis
+            suggestion = self.analyze({})["report"].get("suggested_bass") or {}
+            key, scale = suggestion.get("key", "A"), scale or suggestion.get("scale")
+        parse_key(str(key))
+        style = req.get("style") or style_for_tempo(bpm)
+        if style not in STYLES:
+            raise ValueError(f"style must be one of {sorted(STYLES)}")
+        loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
+        bars = max(4, min(32, int(math.ceil(loop_beats / 4))))
+        source = loop_to(notes_to_score(info["notes"], bpm), loop_beats, bars * 4)
+        energy = energy_per_bar(score_notes(source), bars)
+        if part == "bass":
+            with self.lock:
+                tr, _ = generate_bass(self.bass_model(), source, style, str(key), scale,
+                                      seed_bars=min(2, bars - 1), seed=seed)
+            score = Score(480)
+            score.tempos.append(Tempo(0, float(bpm)))
+            score.tracks.append(tr)
+        else:
+            score = pad(style, str(key), bars, bpm, seed, scale)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        path = self.out_dir / f"track{track}_clip{clip}_{part}_{str(key).replace('#', 's')}_{seed:05d}.mid"
+        score.dump_midi(path)
+        ops = part_ops(part, style, str(key), bars, path.name, energy, seed, name=f"AI {part} {key}")
+        with self.client(req) as live:
+            dec = Decoder(live, base_dir=path.parent, strict=False, log=lambda *_: None)
+            result = dec.run(ops)
+        return {"file": str(path), "key": key, "scale": scale, "style": style, "bars": bars,
+                "ableton": result[part], "warnings": dec.warnings, "script": L.to_text(ops)}
+
+    def transpose(self, req: dict) -> dict:
+        semis = req.get("semitones")
+        if not isinstance(semis, int) or isinstance(semis, bool) or not -48 <= semis <= 48:
+            raise ValueError("semitones must be an integer between -48 and 48")
+        track, clip, info, _ = self._read_clip(req)
+        notes = [{k: n[k] for k in ("start", "duration", "velocity", "mute")} | {"pitch": n["pitch"] + semis}
+                 for n in info["notes"] if 0 <= n["pitch"] + semis <= 127]
+        with self.client(req) as live:
+            c = live.call("create_clip", track_index=track, length_beats=info["length"],
+                          name=f"{info['name'] or 'clip'} {semis:+d}")
+            live.call("add_notes", track_index=track, clip_index=c["clip_index"], notes=notes)
+        return {"notes": len(notes), "dropped": len(info["notes"]) - len(notes),
+                "ableton": {"track_index": track, "clip_index": c["clip_index"]}}
+
+    # ------------------------------------------------------------ text
+    def prompt(self, req: dict) -> dict:
+        from interface.prompt import parse_prompt
+        text = req.get("text")
+        if not isinstance(text, str):
+            raise ValueError("text is required")
+        parsed = parse_prompt(text)
+        action, params = parsed["action"], dict(parsed["params"])
+        passthrough = {k: req[k] for k in ("ableton", "dry_run", "kit", "drum_kit") if k in req}
+        if action == "analyze":
+            result = self.analyze({})
+        elif action == "set_tempo":
+            with self.client(req) as live:
+                result = live.call("set_tempo", bpm=params["bpm"])
+        elif action == "vary":
+            result = self.vary({**params, **passthrough})
+        elif action == "accompany":
+            result = self.accompany({**{k: v for k, v in params.items() if v is not None}, **passthrough})
+        elif action == "transpose":
+            result = self.transpose({**params, **passthrough})
+        elif action == "drums":
+            params.pop("key", None)
+            params.pop("scale", None)
+            result = self.run({**params, "lock": ["kick"], **passthrough})
+        else:
+            result = self.arrange({**params, **passthrough})
+        return {"parsed": parsed, "result": result}
+
+
+ROUTES = {"/generate": "run", "/arrange": "arrange", "/analyze": "analyze", "/vary": "vary",
+          "/accompany": "accompany", "/transpose": "transpose", "/prompt": "prompt"}
 
 
 def make_handler(gen: Generator):
@@ -105,6 +331,17 @@ def make_handler(gen: Generator):
             self.end_headers()
             self.wfile.write(data)
 
+        def _guard(self, fn, *args):
+            from ableton.client import LiveError
+            try:
+                self._send(200, {"ok": True, "result": fn(*args)})
+            except (ValueError, TypeError) as e:
+                self._send(400, {"ok": False, "error": str(e)})
+            except LiveError as e:
+                self._send(502, {"ok": False, "error": f"Ableton: {e}"})
+            except Exception as e:
+                self._send(500, {"ok": False, "error": f"{type(e).__name__}: {e}"})
+
         def do_GET(self):
             if self.path in ("/", "/index.html"):
                 data = (Path(__file__).parent / "index.html").read_bytes()
@@ -115,22 +352,22 @@ def make_handler(gen: Generator):
                 self.wfile.write(data)
             elif self.path == "/health":
                 self._send(200, {"ok": True, "model": gen.model_path, "styles": sorted(STYLES)})
+            elif self.path == "/live":
+                self._guard(gen.live_overview)
             else:
                 self._send(404, {"ok": False, "error": "not found"})
 
         def do_POST(self):
-            if self.path != "/generate":
+            if self.path not in ROUTES:
                 return self._send(404, {"ok": False, "error": "not found"})
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(req, dict):
                     raise ValueError("body must be a JSON object")
-                self._send(200, {"ok": True, "result": gen.run(req)})
-            except (ValueError, TypeError) as e:
-                self._send(400, {"ok": False, "error": str(e)})
-            except Exception as e:  # e.g. Live not reachable
-                self._send(500, {"ok": False, "error": f"{type(e).__name__}: {e}"})
+            except ValueError as e:
+                return self._send(400, {"ok": False, "error": str(e)})
+            self._guard(getattr(gen, ROUTES[self.path]), req)
 
         def log_message(self, fmt, *args):
             print(f"[server] {self.address_string()} {fmt % args}")

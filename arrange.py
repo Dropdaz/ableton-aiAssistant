@@ -19,7 +19,6 @@ Usage:
 """
 
 import argparse
-import random
 import sys
 from pathlib import Path
 
@@ -64,30 +63,38 @@ def _single_track(track, bpm, tpq=480) -> Score:
     return s
 
 
-def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print):
-    """Drums, bass and pad scores for one track."""
+def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, scale=None, models=None):
+    """Drums, bass and pad scores for one track.
+
+    models: optional {"drums": model, "velocity": VelocityModel, "bass": model}
+    already loaded (the server keeps them in memory); otherwise loaded here.
+    """
     from generate_techno import rule_section
+    scale = scale or STYLE_SCALE[style]
     if rules_only:
         drums, bpm = rule_section(style, seed, 0, bars, bpm)
-        bass = bassline(style, key, bars, bpm, seed)
+        bass = bassline(style, key, bars, bpm, seed, scale)
     else:
         from generate_bass import BASE_MODEL, generate_bass
         from generate_techno import DEFAULT_MODEL, DEFAULT_STATS, generate
         from model.amt import load_model
         from model.velocity import VelocityModel
-        log("loading the drum model...")
-        model = load_model(DEFAULT_MODEL, "cpu")
-        drums, info = generate(model, VelocityModel.load(DEFAULT_STATS), style, bars, 4, bpm, seed,
-                               lock=("kick",))
+        models = models or {}
+        if "drums" not in models:
+            log("loading the drum model...")
+        drum_model = models.get("drums") or load_model(DEFAULT_MODEL, "cpu")
+        velocity = models.get("velocity") or VelocityModel.load(DEFAULT_STATS)
+        drums, info = generate(drum_model, velocity, style, bars, 4, bpm, seed, lock=("kick",))
         bpm = info["bpm"]
         log(f"drums: {info['hits']} hits in {info['seconds']}s")
-        del model
-        log("loading the bass model...")
-        bass_model = load_model(BASE_MODEL, "cpu")
-        track, binfo = generate_bass(bass_model, drums, style, key, seed=seed)
+        if "bass" not in models:
+            del drum_model
+            log("loading the bass model...")
+        bass_model = models.get("bass") or load_model(BASE_MODEL, "cpu")
+        track, binfo = generate_bass(bass_model, drums, style, key, scale, seed=seed)
         bass = _single_track(track, bpm)
         log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
-    pads = pad(style, key, bars, bpm, seed)
+    pads = pad(style, key, bars, bpm, seed, scale)
     return {"drums": drums, "bass": bass, "pad": pads}, bpm
 
 
@@ -122,27 +129,65 @@ def automation_for(style, energy, seed) -> dict:
     return lanes
 
 
+def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None) -> list:
+    """Statements for one part: new track, devices (or kit), clip, notes, automation."""
+    lanes = automation_for(style, energy, seed)
+    ops = [L.TrackOp(part, name or f"AI {part} ({style}, {key})")]
+    if part == "drums":
+        ops.append(L.KitOp(part, kit))
+    else:
+        ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
+    ops.append(L.ClipOp(part, float(bars * BEATS_PER_BAR), f"{style} {part}"))
+    ops.append(L.NotesFileOp(part, str(file)))
+    for device, control, points in lanes[part]:
+        ops.append(L.AutomateOp(part, device, control, [(round(t, 3), round(v, 4)) for t, v in points]))
+    return ops
+
+
 def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_prefix="AI") -> list:
     ops = [L.Tempo(bpm)]
-    lanes = automation_for(style, energy, seed)
-    total = float(bars * BEATS_PER_BAR)
     for part in ("drums", "bass", "pad"):
-        ops.append(L.TrackOp(part, f"{name_prefix} {part} ({style}, {key})"))
-        if part == "drums":
-            ops.append(L.KitOp(part, kit))
-        else:
-            ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
-        ops.append(L.ClipOp(part, total, f"{style} {part}"))
-        ops.append(L.NotesFileOp(part, files[part]))
-        for device, control, points in lanes[part]:
-            ops.append(L.AutomateOp(part, device, control, [(round(t, 3), round(v, 4)) for t, v in points]))
+        ops += part_ops(part, style, key, bars, files[part], energy, seed, kit,
+                        name=f"{name_prefix} {part} ({style}, {key})")
     return ops
+
+
+def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_only=False, scale=None,
+                      kit="", models=None, log=print) -> dict:
+    """Generate the parts, write their MIDI files and the session script. Returns paths and info."""
+    parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models)
+    scale = scale or STYLE_SCALE[style]
+    out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
+    out.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for part, score in parts.items():
+        path = out / f"{part}.mid"
+        score.dump_midi(path)
+        files[part] = path.name
+    energy = energy_per_bar(score_notes(parts["drums"]), bars)
+    ops = build_script(style, key, bars, bpm, files, energy, seed, kit)
+    script = out / "session.txt"
+    secs = sections(energy)
+    header = (f"# {style} in {key} {scale}, {bpm} BPM, {bars} bars, seed {seed}\n"
+              f"# sections: {', '.join(s['kind'] for s in secs)}\n")
+    script.write_text(header + L.to_text(ops), encoding="utf-8")
+    return {"dir": str(out), "script": str(script), "files": files, "bpm": bpm, "scale": scale,
+            "sections": [s["kind"] for s in secs]}
+
+
+def send_arrangement(live, script: Path, log=print) -> dict:
+    from session.decoder import Decoder
+    dec = Decoder(live, base_dir=Path(script).parent, strict=False, log=log)
+    result = dec.run(L.parse(Path(script).read_text(encoding="utf-8")))
+    return {"tracks": result, "warnings": dec.warnings}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--style", choices=list(STYLE_SCALE), default="hypnotic")
     ap.add_argument("--key", default="F")
+    ap.add_argument("--scale", choices=["minor", "dorian", "phrygian"], default=None,
+                    help="default depends on the style")
     ap.add_argument("--bars", type=int, default=32, help="up to 32 (structure mode)")
     ap.add_argument("--bpm", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
@@ -153,33 +198,17 @@ def main(argv=None):
     ap.add_argument("--ableton-dry-run", action="store_true", help="print the Live calls instead")
     args = ap.parse_args(argv)
 
-    parts, bpm = make_parts(args.style, args.key, args.bars, args.seed, args.bpm, args.rules_only)
-    out = args.out_dir / f"{args.style}_{args.key.replace('#', 's')}_{bpm}bpm_{args.seed:03d}"
-    out.mkdir(parents=True, exist_ok=True)
-    files = {}
-    for part, score in parts.items():
-        path = out / f"{part}.mid"
-        score.dump_midi(path)
-        files[part] = path.name
-    energy = energy_per_bar(score_notes(parts["drums"]), args.bars)
-    ops = build_script(args.style, args.key, args.bars, bpm, files, energy, args.seed, args.kit)
-    script = out / "session.txt"
-    header = (f"# {args.style} in {args.key} {STYLE_SCALE[args.style]}, {bpm} BPM, {args.bars} bars, seed {args.seed}\n"
-              f"# sections: {', '.join(s['kind'] for s in sections(energy))}\n")
-    script.write_text(header + L.to_text(ops), encoding="utf-8")
-    print(f"wrote {script} and {', '.join(files.values())}")
-
+    info = write_arrangement(args.style, args.key, args.bars, args.seed, args.out_dir, args.bpm,
+                             args.rules_only, args.scale, args.kit)
+    print(f"wrote {info['script']} and {', '.join(info['files'].values())} (sections: {', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient
-        from session.decoder import Decoder
         with AbletonClient(dry_run=args.ableton_dry_run) as live:
-            dec = Decoder(live, base_dir=out, strict=False)
-            result = dec.run(L.parse(script.read_text(encoding="utf-8")))
-        print("Live:", ", ".join(f"{h} -> track {r['track_index']}" for h, r in result.items()))
-        if dec.warnings:
-            print(f"{len(dec.warnings)} warnings (run dump_devices.py to check parameter names)")
+            r = send_arrangement(live, Path(info["script"]))
+        print("Live:", ", ".join(f"{h} -> track {x['track_index']}" for h, x in r["tracks"].items()))
+        if r["warnings"]:
+            print(f"{len(r['warnings'])} warnings (run dump_devices.py to check parameter names)")
 
 
 if __name__ == "__main__":
-    random.seed(0)
     main()

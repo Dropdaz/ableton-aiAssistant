@@ -84,13 +84,16 @@ def guess_role(notes, drum_hint: bool = False) -> str:
     if not notes:
         return "empty"
     pitches = [n["pitch"] for n in notes]
+    distinct = set(pitches)
+    # General MIDI drum signature: a kick plus a hat or snare/clap, nothing outside the drum map
+    if distinct <= set(DRUM_NAMES) and distinct & {35, 36} and distinct & {38, 39, 40, 42, 44, 46}:
+        return "drums"
     max_poly, mean_poly = polyphony(notes)
     if mean_poly >= 2.5:
         return "chords"
     if statistics.median(pitches) < 52 and mean_poly < 1.5:
         return "bass"
-    distinct = len(set(pitches))
-    if distinct <= 3 and len(notes) >= 8 and statistics.fmean(n["duration"] for n in notes) <= 0.3:
+    if len(distinct) <= 3 and len(notes) >= 8 and statistics.fmean(n["duration"] for n in notes) <= 0.3:
         return "percussion-like"
     return "lead"
 

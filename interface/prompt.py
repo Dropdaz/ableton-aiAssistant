@@ -1,0 +1,189 @@
+"""Text commands and keyword prompts -> actions (phase 8c and 8d). No ML.
+
+Two kinds of input, in English or Spanish:
+
+Commands (deterministic edits and tools):
+    analyze                               analiza
+    tempo 132
+    vary [track 2 clip 0]                 varia la pista 2 clip 0
+    continue track 2 clip 0 8 bars        continua ... 8 compases
+    bass in A for track 2 clip 0          bajo en La para la pista 2
+    pad in F minor                        pad en Fa menor
+    transpose track 1 clip 0 +3           transpone ... -2     (into a NEW clip)
+
+Descriptions (keywords -> generation parameters):
+    "dark hypnotic track in F minor, 128 bpm, 32 bars"
+    "tema industrial oscuro en Mi frigio a 140"
+    "hard groove drums, loose and wild, 16 bars"
+
+Without track/clip, actions on clips use what is selected in Live.
+"""
+
+import re
+
+NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+SOLFEGE = {"do": "C", "re": "D", "mi": "E", "fa": "F", "sol": "G", "la": "A", "si": "B"}
+FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+
+STYLE_WORDS = {
+    "hypnotic": ["hypnotic", "hipnotico", "hipnótico", "hypno", "deep", "profundo", "minimal", "dub"],
+    "hard_groove": ["hard groove", "hardgroove", "groove", "groovy", "percussive", "percusivo", "tribal",
+                    "bongo", "conga"],
+    "industrial": ["industrial", "dark", "oscuro", "distorted", "distorsionado", "noise", "ruido", "harsh",
+                   "metal", "metálico", "metalico", "rave"],
+}
+SCALE_WORDS = {
+    "minor": ["minor", "menor", "aeolian", "eolio", "m"],
+    "dorian": ["dorian", "dorico", "dórico"],
+    "phrygian": ["phrygian", "frigio"],
+}
+WILD = ["wild", "salvaje", "loco", "crazy", "chaotic", "caótico", "caotico", "experimental", "weird", "raro"]
+STEADY = ["steady", "estable", "tight", "simple", "straight", "recto", "sobrio", "minimal"]
+LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "orgánico", "organico"]
+QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]
+DRUMS_WORDS = ["drums", "drum", "batería", "bateria", "beat", "ritmo", "percussion", "percusión"]
+TRACK_WORDS = ["track", "tema", "song", "canción", "cancion", "full", "completo", "arrange", "arreglo"]
+
+
+class PromptError(ValueError):
+    pass
+
+
+def _has(text: str, words) -> bool:
+    return any(re.search(rf"(?<![\w#]){re.escape(w)}(?![\w#])", text) for w in words)
+
+
+def parse_key(text: str):
+    """Find a key like 'A', 'F#', 'Bb', 'La', 'F minor', 'Mi frigio', 'F#m' -> (tonic, scale or None)."""
+    pattern = (r"(?:\bin|\ben|\bkey|\btonalidad|\bclave)\s+"
+               r"(do|re|mi|fa|sol|la|si|[A-Ga-g])([#b]?)(?![a-z])(m\b)?(?:\s+(\w+))?")
+    m = re.search(pattern, text, flags=re.IGNORECASE)
+    if not m:
+        m = re.search(r"\b([A-G][#b]?)(m)\b", text)        # "F#m", "Am"
+        if not m:
+            return None, None
+        return _tonic(m.group(1)), "minor"
+    name, accidental, minor_suffix, word = m.group(1), m.group(2), m.group(3), (m.group(4) or "").lower()
+    tonic = _tonic(name + accidental)
+    scale = None
+    if minor_suffix:
+        scale = "minor"
+    for s, words in SCALE_WORDS.items():
+        if word in words and word != "m":
+            scale = s
+    if word in ("major", "mayor"):
+        scale = "major"
+    return tonic, scale
+
+
+def _tonic(name: str) -> str:
+    low = name.lower()
+    acc = ""
+    if low[-1:] in "#b" and low[:-1] in SOLFEGE:
+        low, acc = low[:-1], name[-1]
+    if low in SOLFEGE:
+        name = SOLFEGE[low] + acc
+    name = name[:1].upper() + name[1:]
+    name = FLATS.get(name, name)
+    if name not in NOTE_NAMES:
+        raise PromptError(f"unknown key {name!r}")
+    return name
+
+
+def _int_after(text, words, lo, hi):
+    for w in words:
+        m = re.search(rf"\b{w}\s*(-?\d+)", text)
+        if m:
+            v = int(m.group(1))
+            if not lo <= v <= hi:
+                raise PromptError(f"{w} {v} out of range ({lo}..{hi})")
+            return v
+    return None
+
+
+def _track_clip(text):
+    return {"track": _int_after(text, ["track", "pista"], 0, 999),
+            "clip": _int_after(text, ["clip", "slot"], 0, 999)}
+
+
+def _bars(text):
+    m = re.search(r"(\d+)\s*(?:bars?|compases?|compás|compas)\b", text)
+    return int(m.group(1)) if m else None
+
+
+def _bpm(text):
+    m = re.search(r"(\d{2,3}(?:\.\d+)?)\s*bpm\b", text) or re.search(r"\b(?:a|at|tempo)\s+(\d{2,3})\b", text)
+    if m:
+        v = float(m.group(1))
+        if not 60 <= v <= 200:
+            raise PromptError(f"tempo {v:g} out of range (60..200)")
+        return int(round(v))
+    return None
+
+
+def parse_prompt(text: str) -> dict:
+    """-> {"action": name, "params": {...}}"""
+    raw = text.strip()
+    t = raw.lower()
+    if not t:
+        raise PromptError("empty prompt")
+    first = t.split()[0]
+
+    if first in ("analyze", "analyse", "analiza", "analizar", "analysis", "análisis"):
+        return {"action": "analyze", "params": {}}
+    if first == "tempo" and re.fullmatch(r"tempo\s+\d+(\.\d+)?", t):
+        bpm = float(t.split()[1])
+        if not 20 <= bpm <= 999:
+            raise PromptError("tempo must be between 20 and 999")
+        return {"action": "set_tempo", "params": {"bpm": bpm}}
+    if first in ("vary", "varia", "varía", "variar", "variation", "variación", "variacion"):
+        return {"action": "vary", "params": {**_track_clip(t), "mode": "vary",
+                                             "lock_kick": _has(t, ["kick", "bombo"])}}
+    if first in ("continue", "continua", "continúa", "continuar", "extend", "alarga"):
+        return {"action": "vary", "params": {**_track_clip(t), "mode": "continue", "bars": _bars(t) or 8,
+                                             "lock_kick": _has(t, ["kick", "bombo"])}}
+    if first in ("transpose", "transpone", "transponer", "transporta"):
+        m = re.search(r"([+-]\d+)\s*(?:semitones?|semitonos?|st)?\s*$", t)
+        if not m:
+            raise PromptError("transpose needs an amount like +3 or -2 at the end")
+        semis = int(m.group(1))
+        if not -48 <= semis <= 48:
+            raise PromptError("transpose amount must be within ±48 semitones")
+        return {"action": "transpose", "params": {**_track_clip(t[:m.start()]), "semitones": semis}}
+    if first in ("bass", "bajo", "bassline", "pad", "drone", "colchón", "colchon", "accompany", "acompaña"):
+        part = "bass" if first in ("bass", "bajo", "bassline") else "pad"
+        tonic, scale = parse_key(raw)
+        style = next((s for s, words in STYLE_WORDS.items() if _has(t, words)), None)
+        return {"action": "accompany", "params": {**_track_clip(t), "part": part, "key": tonic,
+                                                  "scale": scale if scale != "major" else None, "style": style}}
+
+    # A description: keywords -> generation parameters.
+    params = {}
+    # the style's own name weighs more than a mood word ("dark hypnotic" is hypnotic)
+    style_scores = {s: sum((3 if i == 0 else 1) * _has(t, [w]) for i, w in enumerate(words))
+                    for s, words in STYLE_WORDS.items()}
+    if any(style_scores.values()):
+        params["style"] = max(style_scores, key=style_scores.get)
+    tonic, scale = parse_key(raw)
+    if tonic:
+        params["key"] = tonic
+    if scale and scale != "major":
+        params["scale"] = scale
+    if (bpm := _bpm(t)) is not None:
+        params["bpm"] = bpm
+    if (bars := _bars(t)) is not None:
+        params["bars"] = bars
+    if _has(t, WILD):
+        params["temperature"] = 1.15
+    elif _has(t, STEADY):
+        params["temperature"] = 0.85
+    if _has(t, LOOSE):
+        params["quantize"] = 0.2
+    elif _has(t, QUANTIZED):
+        params["quantize"] = 1.0
+    if m := re.search(r"\bseed\s+(\d+)", t):
+        params["seed"] = int(m.group(1))
+    action = "drums" if _has(t, DRUMS_WORDS) and not _has(t, TRACK_WORDS) else "arrange"
+    if not params and action == "arrange" and not _has(t, TRACK_WORDS):
+        raise PromptError(f"did not understand {raw!r}; try e.g. 'dark hypnotic track in F minor, 128 bpm'")
+    return {"action": action, "params": params}

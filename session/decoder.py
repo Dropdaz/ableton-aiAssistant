@@ -144,7 +144,7 @@ class Decoder:
                 if target is None:
                     continue
                 dev, param = target
-                live.call("set_device_parameter", track_index=t.index, device_index=dev, parameter=param,
+                self._lenient_call("set_device_parameter", track_index=t.index, device_index=dev, parameter=param,
                           value=value, normalized=True)
         elif isinstance(op, L.ClipOp):
             if t.pending:
@@ -171,7 +171,7 @@ class Decoder:
             if target is None:
                 return
             dev, param = target
-            live.call("add_automation", track_index=t.index, clip_index=t.clip, device_index=dev,
+            self._lenient_call("add_automation", track_index=t.index, clip_index=t.clip, device_index=dev,
                       parameter=param, points=[[b, v] for b, v in op.points], normalized=True)
         elif isinstance(op, L.FireOp):
             self._need_clip(t, op.handle, "FIRE")

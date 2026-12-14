@@ -58,3 +58,53 @@ def test_generate_writes_midi_and_validates(server):
     assert Path(body["result"]["bass"]["file"]).exists() and "ableton_bass" in body["result"]
     assert post(server + "/generate", {"style": "polka"})[0] == 400
     assert "bars" in post(server + "/generate", {"bars": 1000})[1]["error"]
+
+
+# ------------------------------------------------------------ actions on a fake open set
+from live_fakes import Client, song_with_drum_loop  # noqa: E402
+from server.app import Generator as _Gen  # noqa: E402
+
+
+@pytest.fixture()
+def live_server(server, monkeypatch):
+    s = song_with_drum_loop(monkeypatch)
+    monkeypatch.setattr(_Gen, "client", staticmethod(lambda req: Client(s)))
+    return server, s
+
+
+def test_live_overview_and_analyze(live_server):
+    url, song = live_server
+    with urllib.request.urlopen(url + "/live") as r:
+        body = json.loads(r.read())
+    assert body["result"]["selection"]["clip_index"] == 0
+    code, body = post(url + "/prompt", {"text": "analiza"})
+    assert code == 200 and body["result"]["parsed"]["action"] == "analyze"
+    assert body["result"]["result"]["report"]["tracks"][0]["main_clip"]["role"] in ("drums", "percussion-like")
+
+
+def test_transpose_vary_and_pad_go_to_new_clips(live_server):
+    url, song = live_server
+    original = list(song.tracks[0].clip_slots[0].clip.notes)
+    code, body = post(url + "/prompt", {"text": "transpose track 0 clip 0 +2"})
+    assert code == 200, body
+    new = song.tracks[0].clip_slots[1].clip
+    assert new.name == "loop +2" and sorted(n[0] for n in new.notes)[0] == 38
+    code, body = post(url + "/vary", {"seed": 1})                      # the selected clip
+    assert code == 200, body
+    assert song.tracks[0].clip_slots[0].clip.notes == original         # source untouched
+    code, body = post(url + "/accompany", {"part": "pad", "key": "F", "scale": "minor", "seed": 2})
+    assert code == 200, body
+    pad_track = song.tracks[body["result"]["ableton"]["track_index"]]
+    assert pad_track.name == "AI pad F" and pad_track.clip_slots[0].clip.notes
+    assert any("Hybrid Reverb" in w for w in body["result"]["warnings"])   # not in the fake browser
+
+
+def test_prompt_arrange_rules_only_and_errors(live_server):
+    url, song = live_server
+    code, body = post(url + "/arrange", {"style": "industrial", "key": "E", "bars": 8, "rules_only": True,
+                                          "seed": 3, "dry_run": True})
+    assert code == 200, body
+    assert Path(body["result"]["script"]).exists() and set(body["result"]["files"]) == {"drums", "bass", "pad"}
+    assert post(url + "/prompt", {"text": "hola"})[0] == 400
+    assert post(url + "/transpose", {"semitones": 99})[0] == 400
+    assert post(url + "/arrange", {"bars": 64})[0] == 400
