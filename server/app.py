@@ -14,7 +14,7 @@ Endpoints (POST bodies are JSON objects, every field optional unless noted):
   POST /arrange              full track: style, key, scale, bars (8..32), bpm, seed, rules_only, kit,
                              ableton, dry_run
   POST /song                 whole track as new scenes (intro .. outro): style, key, scale, bpm, seed,
-                             rules_only, kit, ableton, dry_run
+                             form (classic, extended, dj), rules_only, kit, ableton, dry_run
   POST /analyze              als (path to a .als file) or, without it, the open set
   POST /vary                 track, clip (default: the selected clip), mode (vary|continue|fill|infill),
                              bars (continue), start_bar + end_bar (infill), lock_kick, seed, dry_run
@@ -196,13 +196,14 @@ class Generator:
         bpm = _num(req, "bpm", None, 60, 200, int)
         seed = int(req.get("seed", time.time_ns() % 100000))
         rules_only = bool(req.get("rules_only"))
+        form = str(req.get("form") or "classic")
         models = {"drums": self.model, "velocity": self.velocity}
         with self.lock:
             if not rules_only:
                 models["bass"] = self.bass_model()
             info = write_song(style, key, seed, self.out_dir / "songs", bpm, rules_only, scale,
                               str(req.get("kit") or ""), models, log=lambda *_: None,
-                              profile=self.profile(req))
+                              profile=self.profile(req), form=form)
         if req.get("ableton") or req.get("dry_run"):
             self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "seed": seed})

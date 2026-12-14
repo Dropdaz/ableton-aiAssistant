@@ -45,3 +45,9 @@ def test_song_prompts():
     assert parse_prompt("canción hipnótica en Fa menor")["action"] == "song"
     assert parse_prompt("industrial song with intro, 140 bpm")["params"]["bpm"] == 140
     assert parse_prompt("dark hypnotic track in F minor")["action"] == "arrange"
+
+
+def test_song_forms():
+    assert parse_prompt("hypnotic dj tool in G")["params"]["form"] == "dj"
+    r = parse_prompt("versión larga industrial en Mi")
+    assert r["action"] == "song" and r["params"]["form"] == "extended"

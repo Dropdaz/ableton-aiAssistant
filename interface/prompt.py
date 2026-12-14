@@ -48,6 +48,11 @@ LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "o
 QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]
 DRUMS_WORDS = ["drums", "drum", "batería", "bateria", "beat", "ritmo", "percussion", "percusión"]
 TRACK_WORDS = ["track", "tema", "full", "completo", "arrange", "arreglo"]
+FORM_WORDS = {
+    "dj": ["dj", "dj tool", "para pinchar", "para mezclar", "mixable", "dj-friendly"],
+    "extended": ["extended", "extendida", "extendido", "larga", "largo", "long version", "versión larga",
+                 "version larga", "peak"],
+}
 SONG_WORDS = ["song", "canción", "cancion", "tema entero", "estructura", "structure", "scenes", "escenas",
               "secciones", "sections", "with intro", "con intro"]
 
@@ -200,8 +205,11 @@ def parse_prompt(text: str) -> dict:
         params["quantize"] = 1.0
     if m := re.search(r"\bseed\s+(\d+)", t):
         params["seed"] = int(m.group(1))
-    if _has(t, SONG_WORDS):
+    form = next((f for f, words in FORM_WORDS.items() if _has(t, words)), None)
+    if _has(t, SONG_WORDS) or form:
         action = "song"
+        if form:
+            params["form"] = form
     elif _has(t, DRUMS_WORDS) and not _has(t, TRACK_WORDS):
         action = "drums"
     else:

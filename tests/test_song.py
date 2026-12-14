@@ -49,3 +49,29 @@ def test_resong_with_profile(tmp_path):
     after = resong(Path(info["dir"]), profile=profile).read_text(encoding="utf-8")
     assert before.splitlines()[0] == after.splitlines()[0] and before != after
     assert len(L.parse(after)) == len(L.parse(before))
+
+
+@pytest.mark.parametrize("form", ["extended", "dj"])
+def test_forms(tmp_path, form):
+    from build_song import FORMS, sections
+    info = write_song("hypnotic", "C", 2, tmp_path, rules_only=True, log=lambda *_: None, form=form)
+    assert info["bars"] == sum(b for _, b in sections(form)) == 144
+    ops = L.parse(Path(info["script"]).read_text(encoding="utf-8"))
+    assert sum(isinstance(o, L.SceneOp) for o in ops) == len(FORMS[form])
+    from symusic import Score
+    if form == "dj":    # the intro is drums only, with the kick
+        intro = Score(str(Path(info["dir"]) / "intro_drums.mid"))
+        assert any(n.pitch == 36 for n in intro.tracks[0].notes)
+        assert not (Path(info["dir"]) / "intro_pad.mid").exists()
+
+
+def test_breakdown_builds_up():
+    from build_song import SNARE, build_up
+    from symusic import Score, Track
+    s = Score(480)
+    s.tracks.append(Track("d", 0, True))
+    build_up(s, 16)
+    roll = [n for n in s.tracks[0].notes if n.pitch == SNARE]
+    assert roll[0].time == 14 * 4 * 480 and roll[-1].velocity > roll[0].velocity
+    gaps = [b.time - a.time for a, b in zip(roll, roll[1:])]
+    assert gaps[0] == 240 and gaps[-1] == 60                   # 8ths -> 32nds
