@@ -84,3 +84,12 @@ def test_drum_filter_closes_in_breakdowns_and_opens_into_the_drop():
     assert 0.35 < at(14) < at(15.5) < 1.0 and at(17) == 1.0
     assert pts[-1][0] == 24 * BEATS_PER_BAR
     assert drum_filter_lane([1.0] * 4) == [(0.0, 1.0), (16.0, 1.0)]
+
+
+def test_rescript_adds_the_stab_to_older_runs(tmp_path):
+    from arrange import rescript, write_arrangement
+    info = write_arrangement("hypnotic", "F", 16, 3, tmp_path, rules_only=True, log=lambda *_: None)
+    folder = Path(info["script"]).parent
+    (folder / "stab.mid").unlink()
+    rescript(folder)
+    assert (folder / "stab.mid").exists() and "TRACK stab" in (folder / "session.txt").read_text(encoding="utf-8")

@@ -248,8 +248,17 @@ def rescript(folder: Path, kit: str = "", profile=None) -> Path:
         raise ValueError(f"{script} has no arrangement header")
     style, key, scale, bpm, bars, seed = m.groups()
     bpm, bars, seed = int(bpm), int(bars), int(seed)
-    files = {p: f"{p}.mid" for p in PARTS if (Path(folder) / f"{p}.mid").exists()}   # older runs: no stab
-    energy = energy_per_bar(score_notes(Score(str(Path(folder) / files["drums"]))), bars)
+    folder = Path(folder)
+    if (folder / "pad.mid").exists():
+        pads = Score(str(folder / "pad.mid"))
+        if (folder / "bass.mid").exists():         # older runs: the bass did not follow the chords
+            follow_chords(Score(str(folder / "bass.mid")), pads, key).dump_midi(folder / "bass.mid")
+        if not (folder / "stab.mid").exists():     # older runs: no stab part
+            stab(style, key, pads, bars, bpm, seed + 7, scale).dump_midi(folder / "stab.mid")
+    files = {p: f"{p}.mid" for p in PARTS if (folder / f"{p}.mid").exists()}
+    from render_audio import render, write_wav
+    write_wav(render([Score(str(folder / f)) for f in files.values()]), folder / "preview.wav")
+    energy = energy_per_bar(score_notes(Score(str(folder / files["drums"]))), bars)
     ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
     script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy)) + L.to_text(ops),
                       encoding="utf-8")
