@@ -352,13 +352,14 @@ def main(argv=None):
     import json
     groove = json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None
     if args.from_dir:
-        info = {"script": str(resong(args.from_dir, args.kit, profile, groove)), "bars": "its",
-                "bpm": "its", "sections": ["the same sections"]}
+        script = resong(args.from_dir, args.kit, profile, groove)
+        print(f"rewrote {script} (and full_song.mid / .wav) from its MIDI files")
+        info = {"script": str(script)}
     else:
         info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale,
                           args.kit, profile=profile, groove=groove, form=args.form,
                           harmony=json.loads(args.harmony.read_text(encoding="utf-8")) if args.harmony else None)
-    print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
+        print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient
         with AbletonClient(dry_run=args.ableton_dry_run) as live:
