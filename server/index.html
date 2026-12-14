@@ -50,6 +50,7 @@
   <p class="hint">Descriptions: “tema industrial oscuro en Mi frigio a 140”, “canción hipnótica en Fa menor” (scenes), “hard groove drums, loose and wild”.
     Commands: <i>analyze</i>, <i>vary</i>, <i>continue 8 bars</i>, <i>fill</i>, <i>infill bars 2-4</i>, <i>bass in A</i>, <i>pad en Fa menor</i>,
     <i>transpose track 1 clip 0 +3</i>, <i>tempo 132</i>. Without a track/clip, the selected clip is used.</p>
+  <div class="row" id="examples" style="grid-column: 1 / -1; flex-wrap: wrap; gap: 6px"></div>
   <label for="p_live">Send to Ableton</label>
   <div class="row"><input id="p_live" type="checkbox" checked> <input id="p_kit" placeholder="Drum Rack kit name (optional)"></div>
   <button class="go" type="submit">Run</button>
@@ -274,6 +275,17 @@
     }
   }
   document.querySelector('nav button[data-tab="history"]').addEventListener("click", loadHistory);
+
+  for (const ex of ["canción hipnótica en Fa menor", "tema industrial oscuro en Mi frigio a 140",
+                    "versión para pinchar de hard groove", "tema experimental roto en Re",
+                    "canción que encaje con mi set", "haz una variación", "mete un relleno",
+                    "ponle un bajo", "pon un pad en Do# menor", "sube el tempo a 130", "analiza"]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = ex;
+    b.style.cssText = "font-size: 12px; padding: 3px 8px; opacity: .85";
+    b.onclick = () => { $("text").value = ex; $("text").focus(); };
+    $("examples").append(b);
+  }
 
   $("analyze").onsubmit = e => { e.preventDefault();
     const body = $("als").value.trim() ? {als: $("als").value.trim()} : {};
