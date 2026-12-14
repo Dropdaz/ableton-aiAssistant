@@ -216,6 +216,7 @@ python analyze.py --live         # report of the open set (or --als "path\to\set
 python arrange.py --style industrial --key E --ableton   # 32-bar track with devices and automation
 python build_song.py --style hypnotic --key F --ableton  # whole song as new scenes (intro ... outro)
 python musicai.py say "canción hipnótica en Fa menor"     # one entry point: any text prompt, straight into Live
+python musicai.py learn "My Song Project/My Song.als"   # learn your automation habits (read only)
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```

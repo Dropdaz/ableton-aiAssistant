@@ -7,6 +7,7 @@
     python musicai.py arrange --style hypnotic --key F --rules-only
     python musicai.py drums --style hard_groove --bars 16 --lock kick
     python musicai.py analyze --als "My Song Project/My Song.als"
+    python musicai.py learn "My Song Project/My Song.als" other.als   # your automation habits
     python musicai.py serve                                     # web page at http://127.0.0.1:8765
 
 Every subcommand except `say` forwards its arguments to the script it names
@@ -29,6 +30,7 @@ COMMANDS = {
     "song": ("build_song", "whole song as new scenes: intro, groove A, breakdown, groove B, outro"),
     "clip": ("continue_clip", "continue / vary / fill / infill a clip of the open set or a MIDI file"),
     "analyze": ("analyze", "report of the open set, a .als file or a MIDI file"),
+    "learn": ("automation.learn", "learn your automation habits from your .als sets (used automatically)"),
     "session": ("run_session", "send a session-language script to Live"),
     "dump-devices": ("dump_devices", "dump native device parameters, check the device dictionary"),
     "evaluate": ("evaluate_techno", "objective metrics of generated drums"),

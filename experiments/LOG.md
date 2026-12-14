@@ -114,6 +114,12 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — Learning the author's automation
+- `python musicai.py learn` on the author's two sets: 68 envelopes with at least 4 points (66 from Tmardocompai). After simplification (RDP, 0.02) the author's filter moves are short and deep: median ramp 1 bar, median hold 0.8 bars, depth 0.46 of the range, about one jump per 8 bars; space (reverb / sends) moves 0.09 per ramp with 1.4-bar holds; macros are drawn almost as gates (3.2 jumps per 8 bars). The generated lanes were slower and shallower (hypnotic: wobble depth 0.12 over 16 bars).
+- With the profile, the same hypnotic bass filter lane went from 25 points in 0.58–0.77 to 48 points in 0.47–0.81. The profile only blends halfway into the style's pace (`weight=0.5`) so the styles stay distinct.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

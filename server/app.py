@@ -75,6 +75,16 @@ class Generator:
         self.lock = threading.Lock()          # one generation at a time (CPU bound)
         self._bass_model = None
 
+    PROFILE = ROOT / "generated" / "automation_profile.json"
+
+    def profile(self, req: dict):
+        """The author's automation habits (automation/learn.py), used when the file exists,
+        unless the request says personal=false."""
+        if req.get("personal") is False or not self.PROFILE.exists():
+            return None
+        from automation.learn import load
+        return load(self.PROFILE)
+
     def bass_model(self):
         """The pretrained model plays bass (the drum fine-tune never saw any); loaded on first use."""
         if self._bass_model is None:
@@ -151,7 +161,8 @@ class Generator:
             if not rules_only:
                 models["bass"] = self.bass_model()
             info = write_arrangement(style, key, bars, seed, self.out_dir / "arrange", bpm, rules_only, scale,
-                                     str(req.get("kit") or ""), models, log=lambda *_: None)
+                                     str(req.get("kit") or ""), models, log=lambda *_: None,
+                                     profile=self.profile(req))
         if req.get("ableton") or req.get("dry_run"):
             with self.client(req) as live:
                 info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
@@ -179,7 +190,8 @@ class Generator:
             if not rules_only:
                 models["bass"] = self.bass_model()
             info = write_song(style, key, seed, self.out_dir / "songs", bpm, rules_only, scale,
-                              str(req.get("kit") or ""), models, log=lambda *_: None)
+                              str(req.get("kit") or ""), models, log=lambda *_: None,
+                              profile=self.profile(req))
         if req.get("ableton") or req.get("dry_run"):
             with self.client(req) as live:
                 info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
@@ -309,7 +321,8 @@ class Generator:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"track{track}_clip{clip}_{part}_{str(key).replace('#', 's')}_{seed:05d}.mid"
         score.dump_midi(path)
-        ops = part_ops(part, style, str(key), bars, path.name, energy, seed, name=f"AI {part} {key}")
+        ops = part_ops(part, style, str(key), bars, path.name, energy, seed, name=f"AI {part} {key}",
+                       profile=self.profile(req))
         with self.client(req) as live:
             dec = Decoder(live, base_dir=path.parent, strict=False, log=lambda *_: None)
             result = dec.run(ops)

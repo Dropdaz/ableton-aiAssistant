@@ -257,7 +257,7 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** generates filter/reverb/volume sweeps coherent with the music, written as real clip automation.
 
-**Status (2026-12-14):** built with rules, not learned: `automation/curves.py` (organic movement, structure-aware lanes driven by per-bar drum energy), `data/techno_pad.py`, and `arrange.py`, which builds drums + bass + pad with native device chains and their automation as a session script. Learning automation from the author's `.als` envelopes (the parser already extracts them) is the next step once there is listening feedback. `build_song.py` adds song structure: intro, groove A, breakdown, groove B and outro as new scenes, with automation computed over the whole song.
+**Status (2026-12-14):** built with rules, not learned: `automation/curves.py` (organic movement, structure-aware lanes driven by per-bar drum energy), `data/techno_pad.py`, and `arrange.py`, which builds drums + bass + pad with native device chains and their automation as a session script. `automation/learn.py` learns the author's automation habits from their `.als` envelopes (read only): per kind of parameter (filter, space, macro, gain) how long holds and ramps last, how big a sweep is and how often values jump. With the profile (`--profile`, or automatically in the server and `musicai say` once `generated/automation_profile.json` exists) the filter and space lanes move at the author's depth and pace and get the author's typical sweeps and jumps. `build_song.py` adds song structure: intro, groove A, breakdown, groove B and outro as new scenes, with automation computed over the whole song.
 
 ### Phase 8 — Interface and language
 **Focus:** user experience.
