@@ -115,3 +115,14 @@ def test_resong_adds_stabs_to_older_songs(tmp_path):
     script = resong(folder).read_text(encoding="utf-8")
     assert sorted(f.name for f in folder.glob("*_stab.mid")) == ["groove_A_stab.mid", "groove_B_stab.mid"]
     assert "TRACK stab" in script
+
+
+def test_following_chords_is_idempotent():
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "data"))
+    from techno_bass import bassline, follow_chords
+    from techno_pad import pad
+    pads = pad("hypnotic", "F", 32, 130, seed=3)
+    once = follow_chords(bassline("hypnotic", "F", 32, 130, seed=3), pads, "F")
+    twice = follow_chords(once, pads, "F")
+    assert [n.pitch for n in once.tracks[0].notes] == [n.pitch for n in twice.tracks[0].notes]

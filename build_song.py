@@ -289,6 +289,10 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
             if path.exists():
                 song[name][part] = Score(str(path))
                 files[name][part] = path.name
+        if kinds[name] == "groove" and "bass" in song[name] and "pad" in song[name]:
+            # the bass follows the section's chords (idempotent; older songs did not)
+            song[name]["bass"] = follow_chords(song[name]["bass"], song[name]["pad"], key)
+            song[name]["bass"].dump_midi(folder / files[name]["bass"])
         if kinds[name] == "groove" and "stab" not in song[name] and "pad" in song[name]:
             # songs made before the stab part: add it from the section's pad
             s = stab(style, key, song[name]["pad"], bars, bpm, seed + i + 7, scale,
