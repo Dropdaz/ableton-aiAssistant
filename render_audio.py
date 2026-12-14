@@ -152,6 +152,24 @@ def pluck(pitch, vel, dur):
     return y
 
 
+def reverb(x: np.ndarray, seconds: float = 1.8, seed: int = 1) -> np.ndarray:
+    """Stereo convolution with decaying noise (a different tail per side), via FFT."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    decay = np.exp(-t * 6.9 / seconds)                  # -60 dB at `seconds`
+    pre = int(0.02 * SR)                                 # 20 ms pre-delay
+    out = np.zeros_like(x)
+    size = 1 << int(np.ceil(np.log2(len(x) + n + pre)))
+    for ch in range(x.shape[1]):
+        ir = np.zeros(n + pre)
+        ir[pre:] = _smooth(rng.uniform(-1, 1, n), 3) * decay
+        ir /= np.sqrt(np.sum(ir ** 2)) or 1.0
+        y = np.fft.irfft(np.fft.rfft(x[:, ch], size) * np.fft.rfft(ir, size), size)
+        out[:, ch] = y[:len(x)]
+    return out * 0.6
+
+
 def render(scores: list[Score], tail: float = 1.5) -> np.ndarray:
     events, end = [], 0.0
     for score in scores:
@@ -165,6 +183,7 @@ def render(scores: list[Score], tail: float = 1.5) -> np.ndarray:
                 events.append((kind, t, d, n.pitch, n.velocity / 127))
                 end = max(end, t + d)
     out = np.zeros((int((end + tail) * SR), 2))
+    wet = np.zeros_like(out)                             # pads and stabs also go to a reverb
     pan = {"drums": (1.0, 1.0), "bass": (1.0, 1.0), "pad": (0.8, 1.0), "stab": (0.9, 0.75)}
     cache = {}
     for kind, t, d, p, v in events:
@@ -182,6 +201,12 @@ def render(scores: list[Score], tail: float = 1.5) -> np.ndarray:
             l, r = (0.7, 1.0) if p % 2 else (1.0, 0.7)
         out[i:i + len(x), 0] += x * l
         out[i:i + len(x), 1] += x * r
+        if kind in ("pad", "stab"):
+            send = 0.5 if kind == "pad" else 0.35
+            wet[i:i + len(x), 0] += x * l * send
+            wet[i:i + len(x), 1] += x * r * send
+    if np.any(wet):
+        out += reverb(wet)
     peak = np.max(np.abs(out)) or 1.0
     return np.tanh(out / peak * 1.4) * 0.89              # gentle saturation instead of hard clipping
 
