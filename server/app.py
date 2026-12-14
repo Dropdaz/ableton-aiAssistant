@@ -69,6 +69,44 @@ def _num(req, key, default, lo, hi, cast=float):
 from accompany import style_for_tempo  # noqa: E402,F401  (also used by the tests)
 
 
+def describe(r: dict) -> str | None:
+    """A few readable lines for a result (the web page shows them instead of the raw JSON)."""
+    if not isinstance(r, dict):
+        return None
+    if isinstance(r.get("result"), dict):                 # /prompt wraps the action's result
+        return describe(r["result"])
+    lines = []
+    where = r.get("dir") or r.get("file")
+    if "form" in r and "sections" in r:
+        lines.append(f"Song: {r.get('style', '')} in {r.get('key', '')} {r.get('scale', '')}, {r.get('bpm')} BPM, "
+                     f"{r.get('bars')} bars, form {r['form']}: {', '.join(r['sections'])}.")
+    elif "sections" in r:
+        lines.append(f"Track: {r.get('style', '')} in {r.get('key', '')} {r.get('scale', '')}, {r.get('bpm')} BPM, "
+                     f"{r.get('bars', '')} bars ({', '.join(r['sections'])}).")
+    elif "clip_kind" in r:
+        src = r.get("source", {})
+        lines.append(f"New clip from the {r['clip_kind']} clip in track {src.get('track')} slot {src.get('clip')}: "
+                     f"{r.get('notes')} notes.")
+    elif "follows" in r:
+        lines.append(f"New part: {r.get('style', '')} in {r.get('key', '')} {r.get('scale') or ''}, {r.get('bars')} bars"
+                     + (", following the clip's chords." if r.get("follows") else "."))
+    else:
+        return None
+    if r.get("matched"):
+        m = r["matched"]
+        lines.append(f"Matched the set: {m.get('key')} {m.get('scale')}, {m.get('bpm')} BPM.")
+    live = r.get("ableton")
+    if isinstance(live, dict) and "track_index" in live:
+        lines.append(f"In Live: track {live['track_index']}" + (f", clip {live['clip_index']}." if "clip_index" in live else "."))
+    elif live:
+        lines.append("In Live: sent.")
+    if r.get("warnings"):
+        lines.append(f"{len(r['warnings'])} warnings (presets or parameters Live did not find).")
+    if where:
+        lines.append(f"Files: {where}")
+    return "\n".join(lines)
+
+
 class Generator:
     def __init__(self, model_path: str, out_dir: Path, device: str = "cpu"):
         self.model_path = model_path
@@ -472,7 +510,10 @@ def make_handler(gen: Generator):
         def _guard(self, fn, *args):
             from ableton.client import LiveError
             try:
-                self._send(200, {"ok": True, "result": fn(*args)})
+                result = fn(*args)
+                if isinstance(result, dict) and "text" not in result and (text := describe(result)):
+                    result = {**result, "text": text}
+                self._send(200, {"ok": True, "result": result})
             except (ValueError, TypeError) as e:
                 self._send(400, {"ok": False, "error": str(e)})
             except LiveError as e:

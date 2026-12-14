@@ -231,3 +231,11 @@ def test_bass_for_a_chord_clip_follows_its_chords(live_server):
     tpq = 480
     second = [n.pitch % 12 for n in notes if 8 * tpq <= n.time < 16 * tpq]
     assert second and sum(p == 1 for p in second) > len(second) / 2      # Db under the Db chord
+
+
+def test_results_carry_a_readable_summary(live_server):
+    url, song = live_server
+    code, body = post(url + "/prompt", {"text": "industrial song in E", "rules_only": True, "ableton": False})
+    assert code == 200, body
+    text = body["result"]["text"]
+    assert text.startswith("Song: industrial in E") and "Files:" in text and "\n" in text
