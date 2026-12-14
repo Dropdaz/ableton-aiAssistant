@@ -39,11 +39,12 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from symusic import Note, Score, Tempo, Track  # noqa: E402
 
-from arrange import CHAINS, DRUM_CHAIN, KITS, automation_for, make_parts, score_notes  # noqa: E402
+from arrange import CHAINS, DRUM_CHAIN, KITS, PARTS, automation_for, make_parts, score_notes  # noqa: E402
 from automation.curves import BEATS_PER_BAR, energy_per_bar, volume_fade  # noqa: E402
 from session import language as L  # noqa: E402
 from techno_bass import STYLE_SCALE, follow_chords  # noqa: E402
 from techno_pad import pad  # noqa: E402
+from techno_stab import stab  # noqa: E402
 
 # (section, bars, take, first bar of the take, kind); a take is one 32-bar generation.
 FORMS = {
@@ -119,12 +120,16 @@ def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=N
         takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models, harmony,
                                       follow=False)
     song = {}
+    first_groove = next(n for n, _, _, _, k in FORMS[form] if k == "groove")
     for i, (name, bars, take, first, kind) in enumerate(FORMS[form]):
         parts = takes[take]
         pad_part = pad(style, key, bars, bpm, seed + i, scale, harmony=harmony)
         if kind == "groove":
             song[name] = {"drums": _filtered(parts["drums"], lambda p: True, first, bars, bpm),
-                          "bass": follow_chords(parts["bass"], pad_part, key), "pad": pad_part}
+                          "bass": follow_chords(parts["bass"], pad_part, key), "pad": pad_part,
+                          # the stab enters after 8 bars of the first groove, then plays throughout
+                          "stab": stab(style, key, pad_part, bars, bpm, seed + i + 7, scale,
+                                       rest_bars=8 if name == first_groove else 0)}
         elif kind == "breakdown":
             song[name] = {"drums": build_up(_filtered(parts["drums"], NO_KICK_SNARE, first, bars, bpm), bars),
                           "pad": pad_part}
@@ -149,7 +154,7 @@ def song_script(style, key, bpm, files: dict, energy, seed, kit="", profile=None
         handle = f"s{i}"
         scene_handles[name] = handle
         ops.append(L.SceneOp(handle, f"AI {name}"))
-    for part in ("drums", "bass", "pad"):
+    for part in (p for p in PARTS if any(p in f for f in files.values())):
         ops.append(L.TrackOp(part, f"AI {part} ({style}, {key})"))
         if part == "drums":
             ops.append(L.KitOp(part, kit or KITS.get(style, "")))
@@ -204,7 +209,8 @@ def send_song(live, script: Path, arrangement: bool = False, log=print) -> dict:
 def render_full(song: dict, bpm: float, form: str = "classic") -> Score:
     """All sections one after another in a single multi-track MIDI file (to listen without Live)."""
     SECTIONS = sections(form)
-    tracks = {"drums": Track("Drums", 0, True), "bass": Track("Bass", 38, False), "pad": Track("Pad", 89, False)}
+    tracks = {"drums": Track("Drums", 0, True), "bass": Track("Bass", 38, False), "pad": Track("Pad", 89, False),
+              "stab": Track("Stab", 81, False)}
     offset = 0
     for name, bars in SECTIONS:
         for part, score in song[name].items():
@@ -276,7 +282,7 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
     song, files, all_drums, offset = {}, {}, [], 0.0
     for name, bars in SECTIONS:
         song[name], files[name] = {}, {}
-        for part in ("drums", "bass", "pad"):
+        for part in PARTS:
             path = folder / f"{name.replace(' ', '_')}_{part}.mid"
             if path.exists():
                 song[name][part] = Score(str(path))

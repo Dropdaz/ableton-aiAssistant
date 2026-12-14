@@ -106,7 +106,7 @@ def test_prompt_arrange_rules_only_and_errors(live_server):
     code, body = post(url + "/arrange", {"style": "industrial", "key": "E", "bars": 8, "rules_only": True,
                                           "seed": 3, "dry_run": True})
     assert code == 200, body
-    assert Path(body["result"]["script"]).exists() and set(body["result"]["files"]) == {"drums", "bass", "pad"}
+    assert Path(body["result"]["script"]).exists() and set(body["result"]["files"]) == {"drums", "bass", "pad", "stab"}
     assert post(url + "/prompt", {"text": "hola"})[0] == 400
     assert post(url + "/transpose", {"semitones": 99})[0] == 400
     assert post(url + "/arrange", {"bars": 64})[0] == 400
@@ -194,6 +194,6 @@ def test_history_and_send_later(live_server):
     tracks = len(song.tracks)
     code, sent = post(url + "/send", {"script": item["script"]})
     assert code == 200, sent
-    assert len(song.tracks) == tracks + 3
+    assert len(song.tracks) == tracks + 4
     code, bad = post(url + "/send", {"script": str(Path(__file__))})
     assert code == 400

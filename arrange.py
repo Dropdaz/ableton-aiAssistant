@@ -33,6 +33,7 @@ from automation.curves import (drive_lane, drum_filter_lane, energy_per_bar, fil
                                sections, simplify, space_lane, texture_lane, volume_fade)
 from session import language as L  # noqa: E402
 from techno_bass import STYLE_SCALE, bassline, follow_chords  # noqa: E402
+from techno_stab import stab  # noqa: E402
 from techno_pad import pad  # noqa: E402
 
 BEATS_PER_BAR = 4
@@ -54,7 +55,14 @@ CHAINS = {
         "industrial": ["Wavetable/Grungey Ambient Pad", "Corpus", "Auto Filter", "Hybrid Reverb"],
         "experimental": ["Wavetable/Martian Ham Radio", "Spectral Time", "Auto Filter", "Hybrid Reverb"],
     },
+    "stab": {
+        "hypnotic": ["Wavetable/A Soft Chord", "Auto Filter", "Echo", "Hybrid Reverb"],
+        "hard_groove": ["Operator/Percussive Keys", "Auto Filter", "Echo"],
+        "industrial": ["Operator/Harsh Keys", "Roar", "Auto Filter"],
+        "experimental": ["Drift/Tiny Echoes", "Auto Filter", "Spectral Time"],
+    },
 }
+PARTS = ("drums", "bass", "pad", "stab")
 KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit",
         "experimental": "Glas Kit"}
 # Effects after the kit: a low-pass that closes in breakdowns and opens into the drop.
@@ -109,8 +117,10 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
         bass = _single_track(track, bpm)
         log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
     pads = pad(style, key, bars, bpm, seed, scale, harmony=harmony)
+    stabs = stab(style, key, pads, bars, bpm, seed + 7, scale)
     # follow=False: the caller lays the bass under other pads (songs) and follows those itself
-    return {"drums": drums, "bass": follow_chords(bass, pads, key) if follow else bass, "pad": pads}, bpm
+    return {"drums": drums, "bass": follow_chords(bass, pads, key) if follow else bass, "pad": pads,
+            "stab": stabs}, bpm
 
 
 def automation_for(style, energy, seed, profile=None) -> dict:
@@ -132,7 +142,7 @@ def automation_for(style, energy, seed, profile=None) -> dict:
 
     bars = len(energy)
     total = bars * BEATS_PER_BAR
-    bass_chain, pad_chain = CHAINS["bass"][style], CHAINS["pad"][style]
+    bass_chain, pad_chain, stab_chain = CHAINS["bass"][style], CHAINS["pad"][style], CHAINS["stab"][style]
     lanes = {
         "drums": [("mixer", "send a", space(seed + 10, 0.05)),
                   ("Auto Filter", "cutoff", drum_filter_lane(energy))],
@@ -142,7 +152,14 @@ def automation_for(style, energy, seed, profile=None) -> dict:
             ("Hybrid Reverb", "mix", space(seed + 40, 0.35)),
             ("mixer", "volume", volume_fade(bars, fade_in_bars=4, level=0.75)),
         ],
+        "stab": [("Auto Filter", "cutoff", filt(seed + 100, 0.45)), ("mixer", "send a", space(seed + 110, 0.2))],
     }
+    if "Echo" in stab_chain:
+        lanes["stab"].append(("Echo", "feedback", simplify(sample(organic(0.45, 0.15, seed + 120, 8), total, 1.0), 0.02)))
+    if "Roar" in stab_chain:
+        lanes["stab"].append(("Roar", "drive", drive_lane(energy, style, seed + 130)))
+    if "Spectral Time" in stab_chain:
+        lanes["stab"].append(("Spectral Time", "mix", space(seed + 140, 0.25)))
     if "Saturator" in bass_chain:
         lanes["bass"].append(("Saturator", "drive", drive_lane(energy, style, seed + 21)))
     if "Roar" in bass_chain:
@@ -180,7 +197,7 @@ def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None, prof
 
 def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_prefix="AI", profile=None) -> list:
     ops = [L.Tempo(bpm)]
-    for part in ("drums", "bass", "pad"):
+    for part in (p for p in PARTS if p in files):
         ops += part_ops(part, style, key, bars, files[part], energy, seed, kit,
                         name=f"{name_prefix} {part} ({style}, {key})", profile=profile)
     return ops
@@ -231,7 +248,7 @@ def rescript(folder: Path, kit: str = "", profile=None) -> Path:
         raise ValueError(f"{script} has no arrangement header")
     style, key, scale, bpm, bars, seed = m.groups()
     bpm, bars, seed = int(bpm), int(bars), int(seed)
-    files = {p: f"{p}.mid" for p in ("drums", "bass", "pad")}
+    files = {p: f"{p}.mid" for p in PARTS if (Path(folder) / f"{p}.mid").exists()}   # older runs: no stab
     energy = energy_per_bar(score_notes(Score(str(Path(folder) / files["drums"]))), bars)
     ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
     script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy)) + L.to_text(ops),

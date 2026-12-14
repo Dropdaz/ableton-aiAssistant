@@ -138,26 +138,42 @@ def pad(pitch, vel, dur):
     return vel * 0.12 * x * env
 
 
+def pluck(pitch, vel, dur):
+    """Short filtered saw for stabs: fast attack, quick decay, a softer copy 3/16 later (a hint of echo)."""
+    n = int((dur + 0.35) * SR)
+    f = midi_hz(pitch)
+    x = (saw(f * 0.998, n, 8) + saw(f * 1.003, n, 8)) / 2
+    t = np.arange(n) / SR
+    env = np.minimum(1.0, t / 0.003) * np.exp(-t / max(0.06, dur * 0.6))
+    y = vel * 0.1 * x * env
+    lag = int(0.09 * SR)
+    if n > lag:
+        y[lag:] += 0.35 * y[:-lag]
+    return y
+
+
 def render(scores: list[Score], tail: float = 1.5) -> np.ndarray:
     events, end = [], 0.0
     for score in scores:
         tempo = score.tempos[0].qpm if len(score.tempos) else 120.0
         sec = 60.0 / tempo / score.ticks_per_quarter
         for track in score.tracks:
-            kind = "drums" if track.is_drum else ("bass" if track.notes and np.median([n.pitch for n in track.notes]) < 48 else "pad")
+            kind = "drums" if track.is_drum else "stab" if track.name == "Stab" else \
+                ("bass" if track.notes and np.median([n.pitch for n in track.notes]) < 48 else "pad")
             for n in track.notes:
                 t, d = n.time * sec, n.duration * sec
                 events.append((kind, t, d, n.pitch, n.velocity / 127))
                 end = max(end, t + d)
     out = np.zeros((int((end + tail) * SR), 2))
-    pan = {"drums": (1.0, 1.0), "bass": (1.0, 1.0), "pad": (0.8, 1.0)}
+    pan = {"drums": (1.0, 1.0), "bass": (1.0, 1.0), "pad": (0.8, 1.0), "stab": (0.9, 0.75)}
     cache = {}
     for kind, t, d, p, v in events:
         # identical hits are synthesized once: velocity in 32 steps, lengths in 10 ms steps
         k = (kind, p, round(v * 32), 0 if kind == "drums" else round(d * 100))
         if k not in cache:
             vq, dq = k[2] / 32, k[3] / 100
-            cache[k] = drum(p, vq) if kind == "drums" else bass(p, vq, dq) if kind == "bass" else pad(p, vq, dq)
+            cache[k] = (drum(p, vq) if kind == "drums" else bass(p, vq, dq) if kind == "bass"
+                        else pluck(p, vq, dq) if kind == "stab" else pad(p, vq, dq))
         x = cache[k]
         i = int(t * SR)
         x = x[: len(out) - i]

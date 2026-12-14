@@ -47,7 +47,7 @@ def test_texture_and_fades():
 def test_arrange_rules_only_script(tmp_path):
     from arrange import build_script, make_parts, score_notes
     parts, bpm = make_parts("industrial", "E", 16, 1, rules_only=True, log=lambda *_: None)
-    assert set(parts) == {"drums", "bass", "pad"}
+    assert set(parts) == {"drums", "bass", "pad", "stab"}
     assert all(len(s.tracks) and s.note_num() > 0 for s in parts.values())
     energy = energy_per_bar(score_notes(parts["drums"]), 16)
     ops = build_script("industrial", "E", 16, bpm, {p: f"{p}.mid" for p in parts}, energy, 1, kit="909")
