@@ -368,8 +368,8 @@ class Generator:
         from techno_bass import parse_key
         from techno_pad import pad
         part = req.get("part", "bass")
-        if part not in ("bass", "pad"):
-            raise ValueError("part must be bass or pad")
+        if part not in ("bass", "pad", "stab"):
+            raise ValueError("part must be bass, pad or stab")
         scale = req.get("scale")
         if scale is not None and scale not in SCALES:
             raise ValueError(f"scale must be one of {SCALES}")
@@ -394,6 +394,10 @@ class Generator:
             score = Score(480)
             score.tempos.append(Tempo(0, float(bpm)))
             score.tracks.append(tr)
+        elif part == "stab":
+            from techno_stab import stab
+            chords = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
+            score = stab(style, str(key), chords, bars, bpm, seed, scale, rest_bars=0)
         else:
             score = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
         self.out_dir.mkdir(parents=True, exist_ok=True)

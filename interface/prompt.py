@@ -10,6 +10,7 @@ Commands (deterministic edits and tools):
     fill [track 2 clip 0]                 relleno         (last bar becomes a fill, NEW clip)
     infill bars 2-4                       regenera compases 2 a 4 (bars 2 and 3, NEW clip)
     bass in A for track 2 clip 0          bajo en La para la pista 2
+    stabs in F minor                      arpegio en Fa menor   (chord stabs / arpeggio)
     pad in F minor                        pad en Fa menor
     transpose track 1 clip 0 +3           transpone ... -2     (into a NEW clip)
 
@@ -45,7 +46,7 @@ SLOW = ["slow", "lento", "lenta", "downtempo"]
 # leading words that only say "do it": "hazme un", "pon una", "make me a" ...
 FILLER = re.compile(r"^(?:(?:please|por favor|hazme|haz|hacer|crea|créame|creame|crear|genera|genérame|generame|"
                     r"generar|quiero|i want|make|make me|give me|dame|pon|ponle|ponme|mete|métele|metele|añade|"
-                    r"añádele|anade|add|create|generate|can you|puedes)\s+)+(?:(?:un|una|el|la|los|las|a|an|the|"
+                    r"añádele|anade|add|create|generate|can you|puedes)\s+)+(?:(?:un|una|unos|unas|some|el|la|los|las|a|an|the|"
                     r"me|le|otro|otra|another)\s+)*")
 SCALE_WORDS = {
     "minor": ["minor", "menor", "aeolian", "eolio", "m"],
@@ -198,8 +199,11 @@ def parse_prompt(text: str) -> dict:
         if not -48 <= semis <= 48:
             raise PromptError("transpose amount must be within ±48 semitones")
         return {"action": "transpose", "params": {**_track_clip(t[:m.start()]), "semitones": semis}}
-    if first in ("bass", "bajo", "bassline", "pad", "drone", "colchón", "colchon", "accompany", "acompaña"):
-        part = "bass" if first in ("bass", "bajo", "bassline") else "pad"
+    if first in ("bass", "bajo", "bassline", "pad", "drone", "colchón", "colchon", "accompany", "acompaña",
+                 "stab", "stabs", "arp", "arpeggio", "arpegio", "acordes", "chords", "chord"):
+        part = ("bass" if first in ("bass", "bajo", "bassline")
+                else "stab" if first in ("stab", "stabs", "arp", "arpeggio", "arpegio", "acordes", "chords", "chord")
+                else "pad")
         tonic, scale = parse_key(raw)
         style = next((s for s, words in STYLE_WORDS.items() if _has(t, words)), None)
         return {"action": "accompany", "params": {**_track_clip(t), "part": part, "key": tonic,

@@ -71,3 +71,5 @@ def test_everyday_spanish_and_english_phrasings():
     assert p("techno duro y rápido")["params"] == {"style": "industrial", "bpm": 145}
     assert p("canción en fa sostenido menor")["params"] == {"key": "F#", "scale": "minor"}
     assert p("F sharp minor track")["params"] == {"key": "F#", "scale": "minor"}
+    assert p("ponle unos stabs")["params"]["part"] == "stab"
+    assert p("arpegio en Fa menor")["params"]["key"] == "F"
