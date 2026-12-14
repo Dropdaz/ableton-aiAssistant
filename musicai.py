@@ -38,6 +38,7 @@ COMMANDS = {
     "session": ("run_session", "send a session-language script to Live"),
     "dump-devices": ("dump_devices", "dump native device parameters, check the device dictionary"),
     "evaluate": ("evaluate_techno", "objective metrics of generated drums"),
+    "doctor": ("doctor", "check the installation and the connection to Live (changes nothing)"),
     "install": ("ableton.install", "copy the Remote Script into Live's User Library"),
     "serve": ("server.app", "local server and web page"),
 }

@@ -142,6 +142,8 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
 ├── arrange.py               full track: drums + bass + pad, devices and automation
+├── docs/first_run.md        step-by-step first test inside Live
+├── doctor.py                installation / connection check
 ├── m4l/                     optional Max for Live device: prompts from inside Live (see m4l/README.md)
 ├── musicai.py              single entry point: subcommands and `say "..."`
 ├── build_song.py            whole song as scenes: intro, groove A, breakdown, groove B, outro
@@ -222,6 +224,7 @@ python musicai.py learn "My Song Project/My Song.als"   # only the automation ha
 python musicai.py harmony --als "My Song Project/My Song.als"   # your chord habits, for the pads
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
 python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed
+python musicai.py doctor                                  # check the installation and the link to Live
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```
