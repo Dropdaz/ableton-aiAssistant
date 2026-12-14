@@ -154,6 +154,7 @@ STYLE_MOTION = {
     "hypnotic": {"depth": 0.10, "slowness": 16.0, "phrase_open": 0.10, "sh": False},
     "hard_groove": {"depth": 0.15, "slowness": 8.0, "phrase_open": 0.20, "sh": False},
     "industrial": {"depth": 0.18, "slowness": 4.0, "phrase_open": 0.15, "sh": True},
+    "experimental": {"depth": 0.25, "slowness": 3.0, "phrase_open": 0.10, "sh": True},
 }
 
 

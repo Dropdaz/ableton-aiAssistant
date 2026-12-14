@@ -45,7 +45,7 @@ def test_web_page(server):
 
 def test_health(server):
     with urllib.request.urlopen(server + "/health") as r:
-        assert json.loads(r.read())["styles"] == ["hard_groove", "hypnotic", "industrial"]
+        assert json.loads(r.read())["styles"] == ["experimental", "hard_groove", "hypnotic", "industrial"]
 
 
 def test_generate_writes_midi_and_validates(server):

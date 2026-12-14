@@ -9,6 +9,7 @@ instrument and effects the pad is played with.
   hypnotic     one chord held for long stretches, i - i - VI - i
   hard_groove  dorian i - IV - i - VII
   industrial   phrygian i - bII - i - i, darker, lower voicing
+  experimental phrygian i - bII - v - i, without the 9th
 """
 
 import random
@@ -24,8 +25,9 @@ PROGRESSIONS = {             # scale degrees (0-based) of each phrase's chord ro
     "hypnotic": [0, 0, 5, 0],
     "hard_groove": [0, 3, 0, 6],
     "industrial": [0, 1, 0, 0],
+    "experimental": [0, 1, 4, 0],
 }
-REGISTER = {"hypnotic": 55, "hard_groove": 57, "industrial": 50}  # lowest pad voice, around G2..A2
+REGISTER = {"hypnotic": 55, "hard_groove": 57, "industrial": 50, "experimental": 53}  # lowest pad voice, around G2..A2
 
 
 def chord(root_pc: int, scale: str, degree: int, low: int, voices: int = 4, add9: bool = True) -> list[int]:
@@ -55,7 +57,7 @@ def pad(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: str |
     for i, start_bar in enumerate(range(0, bars, phrase_bars)):
         span = min(phrase_bars, bars - start_bar) * BAR
         degree = prog[i % len(prog)]
-        voices = chord(root_pc, scale, degree, low, voices=4, add9=style != "industrial")
+        voices = chord(root_pc, scale, degree, low, voices=4, add9=style not in ("industrial", "experimental"))
         for v, p in enumerate(voices):
             # staggered entries (up to half a beat), slightly different releases
             delay = round(rng.uniform(0, 0.5) * TPQ) if v else 0

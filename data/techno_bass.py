@@ -3,6 +3,7 @@
   hypnotic     rolling 16ths on the root, octave jumps, slow note changes
   hard_groove  off-beat bass ("and" of every beat) with syncopated pickups
   industrial   dark 16th rumble avoiding the kick, phrygian half-step moves
+  experimental sparse euclidean stabs, octave leaps and the flat second, avoiding the kick
 
 Pitches stay in a bass range (MIDI 28-52) of the chosen key and scale.
 """
@@ -17,7 +18,7 @@ SCALES = {
     "phrygian": (0, 1, 3, 5, 7, 8, 10),
     "dorian": (0, 2, 3, 5, 7, 9, 10),
 }
-STYLE_SCALE = {"hypnotic": "minor", "hard_groove": "dorian", "industrial": "phrygian"}
+STYLE_SCALE = {"hypnotic": "minor", "hard_groove": "dorian", "industrial": "phrygian", "experimental": "phrygian"}
 BASS_PROGRAM = 38           # General MIDI "Synth Bass 1" (0-based)
 BASS_RANGE = (28, 52)
 TPQ = 480
@@ -43,6 +44,10 @@ def root_pitch(root_pc: int) -> int:
     """The root in the low octave of the bass range (E1..D#2)."""
     p = BASS_RANGE[0] + (root_pc - BASS_RANGE[0]) % 12
     return p
+
+
+def euclid_steps(k: int, n: int = 16, rotation: int = 0) -> list[int]:
+    return sorted(((i * n) // k + rotation) % n for i in range(k))
 
 
 def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: str | None = None) -> Score:
@@ -74,6 +79,12 @@ def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: 
                     add(base + beat * 4 + 3, rng.choice(alt), 0.8, 85)
             if bar % 4 == 3:
                 add(base + 15, rng.choice(alt + [root + 12]), 0.9, 100)
+        elif style == "experimental":
+            if bar % 4 == 0:      # a new euclidean rhythm every 4 bars
+                rhythm = euclid_steps(rng.choice([3, 5, 7]), 16, rng.randrange(16))
+            colours = [root, root, root + 12, root + 1, fifth, root + degrees[2]]
+            for s in rhythm:
+                add(base + s, rng.choice(colours), rng.choice([0.5, 0.9, 1.8]), rng.choice([85, 100, 118]))
         else:  # industrial
             move = root + (1 if bar % 4 == 3 else 0)
             for s in range(16):

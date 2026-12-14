@@ -45,14 +45,19 @@ CHAINS = {
         "hypnotic": ["Drift/Dub Techno Bass", "Auto Filter", "Saturator"],
         "hard_groove": ["Operator/House Bass", "Auto Filter", "Saturator"],
         "industrial": ["Wavetable/Granite Face", "Roar", "Auto Filter"],
+        "experimental": ["Wavetable/Particle Breakup", "Roar", "Auto Filter"],
     },
     "pad": {
         "hypnotic": ["Wavetable/Drifting Ambient Pad", "Auto Filter", "Hybrid Reverb", "Utility"],
         "hard_groove": ["Drift/Rising Fog Pad", "Auto Filter", "Echo", "Hybrid Reverb"],
         "industrial": ["Wavetable/Grungey Ambient Pad", "Corpus", "Auto Filter", "Hybrid Reverb"],
+        "experimental": ["Wavetable/Martian Ham Radio", "Spectral Time", "Auto Filter", "Hybrid Reverb"],
     },
 }
-KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit"}
+KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit",
+        "experimental": "Glas Kit"}
+# Parts kept from the rule-based arrangement in structure mode (the model plays the rest).
+LOCK = {"experimental": ("kick", "clap", "snare")}
 
 
 def score_notes(score: Score) -> list[dict]:
@@ -89,7 +94,7 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
             log("loading the drum model...")
         drum_model = models.get("drums") or load_model(DEFAULT_MODEL, "cpu")
         velocity = models.get("velocity") or VelocityModel.load(DEFAULT_STATS)
-        drums, info = generate(drum_model, velocity, style, bars, 4, bpm, seed, lock=("kick",))
+        drums, info = generate(drum_model, velocity, style, bars, 4, bpm, seed, lock=LOCK.get(style, ("kick",)))
         bpm = info["bpm"]
         log(f"drums: {info['hits']} hits in {info['seconds']}s")
         if "bass" not in models:
@@ -129,6 +134,8 @@ def automation_for(style, energy, seed) -> dict:
     if "Echo" in pad_chain:
         fb = simplify(sample(organic(0.4, 0.15, seed + 70, 8), total, 1.0), 0.02)
         lanes["pad"].append(("Echo", "feedback", fb))
+    if "Spectral Time" in pad_chain:
+        lanes["pad"].append(("Spectral Time", "mix", space_lane(energy, style, seed + 90, base=0.15)))
     if "Corpus" in pad_chain:
         lanes["pad"].append(("Corpus", "mix", space_lane(energy, style, seed + 80, base=0.2)))
     return lanes

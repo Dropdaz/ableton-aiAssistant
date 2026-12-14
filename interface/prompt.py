@@ -32,6 +32,8 @@ STYLE_WORDS = {
     "hypnotic": ["hypnotic", "hipnotico", "hipnótico", "hypno", "deep", "profundo", "minimal", "dub"],
     "hard_groove": ["hard groove", "hardgroove", "groove", "groovy", "percussive", "percusivo", "tribal",
                     "bongo", "conga"],
+    "experimental": ["experimental", "idm", "broken", "roto", "glitch", "glitchy", "polyrhythmic",
+                     "polirritmico", "polirrítmico", "irregular", "abstract", "abstracto"],
     "industrial": ["industrial", "dark", "oscuro", "distorted", "distorsionado", "noise", "ruido", "harsh",
                    "metal", "metálico", "metalico", "rave"],
 }
@@ -40,7 +42,7 @@ SCALE_WORDS = {
     "dorian": ["dorian", "dorico", "dórico"],
     "phrygian": ["phrygian", "frigio"],
 }
-WILD = ["wild", "salvaje", "loco", "crazy", "chaotic", "caótico", "caotico", "experimental", "weird", "raro"]
+WILD = ["wild", "salvaje", "loco", "crazy", "chaotic", "caótico", "caotico", "weird", "raro"]
 STEADY = ["steady", "estable", "tight", "simple", "straight", "recto", "sobrio", "minimal"]
 LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "orgánico", "organico"]
 QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]

@@ -8,6 +8,8 @@ Styles:
   hypnotic     125-135 BPM  minimal, slowly shifting euclidean motifs, breathing hats
   hard_groove  135-145 BPM  swung, percussive (congas, bongos, shaker), ghost notes, flams
   industrial   130-150 BPM  driving, extra kicks, fast hats, metallic hits, snare rolls
+  experimental 110-160 BPM  broken (euclidean) kicks, displaced claps, polymetric hats and
+                            percussion that drift against the bar, glitchy ratchets
 
 Notes use General MIDI drum pitches (what the pretrained base model and Ableton's
 Drum Racks expect).
@@ -44,7 +46,9 @@ STYLES = {
     "hypnotic": dict(bpm=(125, 135), swing=(0.0, 0.06), jitter_ms=3),
     "hard_groove": dict(bpm=(135, 145), swing=(0.08, 0.22), jitter_ms=6),
     "industrial": dict(bpm=(130, 150), swing=(0.0, 0.05), jitter_ms=3),
+    "experimental": dict(bpm=(110, 160), swing=(0.0, 0.12), jitter_ms=8),
 }
+FOUR_ON_THE_FLOOR = ("hypnotic", "hard_groove", "industrial")
 
 
 @dataclass
@@ -72,9 +76,15 @@ class Layer:
     hits: list[Hit]                       # one bar
     mutate: float = 0.0                   # chance per bar of a small change
     pool: list[int] = field(default_factory=list)  # pitches it may swap to when mutating
+    cycle: int = 0                        # > 0: hits repeat every `cycle` 16ths across bar lines
+                                          # (polymeter); their steps are positions in the cycle
 
 
 def kick_layer(style: str, rng: random.Random) -> Layer:
+    if style == "experimental":                                      # broken: euclidean, starts on 1
+        k = rng.choice([3, 5, 5, 7])
+        steps = sorted({0, *euclid(k, 16, rng.randrange(1, 16))})
+        return Layer("kick", [Hit(s, KICK, 120 if s == 0 else vel(100, rng, 12)) for s in steps], mutate=0.2)
     hits = [Hit(s, KICK, 120) for s in (0, 4, 8, 12)]
     if style == "industrial" and rng.random() < 0.6:
         hits.append(Hit(rng.choice([3, 7, 14, 15]), KICK, 95))       # extra driving kick
@@ -84,6 +94,10 @@ def kick_layer(style: str, rng: random.Random) -> Layer:
 
 
 def clap_layer(style: str, rng: random.Random) -> Layer:
+    if style == "experimental":                                      # displaced backbeat
+        pitch = rng.choice([CLAP, SNARE, RIM])
+        steps = rng.choice([(6, 14), (4, 11), (7, 12), (10,)])
+        return Layer("clap", [Hit(s, pitch, 105) for s in steps], mutate=0.2, pool=[CLAP, SNARE, RIM])
     pitch = rng.choice([CLAP, CLAP, SNARE]) if style != "hypnotic" else rng.choice([CLAP, RIM])
     hits = [Hit(4, pitch, 105), Hit(12, pitch, 108)]
     if style == "hard_groove":                                       # flams
@@ -92,6 +106,10 @@ def clap_layer(style: str, rng: random.Random) -> Layer:
 
 
 def hats_layer(style: str, rng: random.Random) -> Layer:
+    if style == "experimental":                                      # polymetric: a 3, 5 or 6-step cycle
+        cycle = rng.choice([3, 5, 6])
+        hits = [Hit(0, HH_CLOSED, 90)] + [Hit(i, HH_CLOSED, 55) for i in range(1, cycle) if rng.random() < 0.5]
+        return Layer("hats", hits, mutate=0.15, cycle=cycle)
     if style == "hypnotic" and rng.random() < 0.5:
         steps = range(2, 16, 4)                                      # offbeat 8ths only
     elif style == "hard_groove":
@@ -123,9 +141,10 @@ def motif_layer(style: str, rng: random.Random) -> Layer:
         "hypnotic": [RIM, CLAVES, COWBELL, CONGA_HIGH, BONGO_HIGH],
         "hard_groove": [CONGA_HIGH, CONGA_LOW, BONGO_HIGH, BONGO_LOW, RIM],
         "industrial": [COWBELL, RIDE_BELL, RIM, CLAVES, TOM_HIGH],
+        "experimental": [CLAVES, RIM, TOM_HIGH, COWBELL, CONGA_MUTE],
     }
     pitch = rng.choice(pools[style])
-    k = rng.choice([3, 5, 7] if style != "industrial" else [5, 7, 9, 11])
+    k = rng.choice([5, 7, 9, 11] if style == "industrial" else [3, 5, 7])
     steps = euclid(k, 16, rng.randrange(16))
     return Layer("motif", [Hit(s, pitch, vel(85, rng, 10)) for s in steps], mutate=0.1, pool=pools[style])
 
@@ -145,6 +164,23 @@ def shaker_layer(style: str, rng: random.Random) -> Layer:
     return Layer("shaker", [Hit(s, pitch, 70 if s % 2 else 50) for s in range(16)], mutate=0.1)
 
 
+def poly_perc_layer(style: str, rng: random.Random) -> Layer:
+    """Euclidean percussion on a 10-14 step cycle, drifting against the 16-step bar."""
+    cycle = rng.choice([10, 12, 14])
+    pitch = rng.choice([TOM_LOW, TOM_MID, TOM_HIGH, COWBELL, CLAVES, CONGA_HIGH])
+    hits = [Hit(s, pitch, vel(85, rng, 12)) for s in euclid(rng.choice([3, 4, 5]), cycle, 0)]
+    return Layer("poly_perc", hits, mutate=0.1, pool=[TOM_LOW, TOM_MID, TOM_HIGH, CLAVES], cycle=cycle)
+
+
+def glitch_layer(style: str, rng: random.Random) -> Layer:
+    """Ratchets: bursts of 32nd/64th notes on one or two steps of the bar."""
+    hits = []
+    for start in rng.sample(range(16), rng.choice([1, 2])):
+        n, pitch = rng.choice([2, 3, 4]), rng.choice([RIM, HH_CLOSED, SNARE, CLAVES])
+        hits += [Hit(start + i / n, pitch, round(50 + 40 * i / n)) for i in range(n)]
+    return Layer("glitch", hits, mutate=0.35, pool=[RIM, HH_CLOSED, SNARE, CLAVES, TOM_HIGH])
+
+
 def metal_layer(style: str, rng: random.Random) -> Layer:
     steps = euclid(rng.choice([3, 5]), 16, rng.randrange(16))
     return Layer("metal", [Hit(s, rng.choice([COWBELL, RIDE_BELL]), 100) for s in steps], mutate=0.15)
@@ -154,6 +190,7 @@ LAYERS_BY_STYLE = {
     "hypnotic": [kick_layer, hats_layer, open_hat_layer, motif_layer, clap_layer, ride_layer],
     "hard_groove": [kick_layer, hats_layer, clap_layer, congas_layer, shaker_layer, ride_layer, motif_layer, open_hat_layer],
     "industrial": [kick_layer, hats_layer, clap_layer, metal_layer, motif_layer, open_hat_layer, ride_layer],
+    "experimental": [kick_layer, hats_layer, clap_layer, poly_perc_layer, glitch_layer, motif_layer],
 }
 CORE = {"kick", "hats"}  # always present outside breakdowns
 
@@ -177,6 +214,13 @@ def arrangement(layers: list[Layer], style: str, rng: random.Random) -> list[set
 def fill(style: str, rng: random.Random) -> list[Hit]:
     """Last-beat(s) fill at the end of a phrase."""
     start = rng.choice([12, 8]) if style != "hypnotic" else 12
+    if style == "experimental":                            # accelerating ratchet
+        pitch = rng.choice([SNARE, RIM, TOM_MID])
+        out, t = [], float(start)
+        while t < 16:
+            out.append(Hit(t, pitch, round(55 + 65 * (t - start) / (16 - start))))
+            t += max(0.25, 1.0 - 0.75 * (t - start) / (16 - start))
+        return out
     if style == "hard_groove":
         pitches = [CONGA_HIGH, CONGA_LOW, BONGO_HIGH, TOM_MID]
     elif style == "industrial":
@@ -187,8 +231,12 @@ def fill(style: str, rng: random.Random) -> list[Hit]:
     return [Hit(s, rng.choice(pitches), round(60 + 60 * (s - start) / length)) for s in range(start, 16)]
 
 
-def render_bar(layer: Layer, rng: random.Random) -> list[Hit]:
-    hits = [Hit(h.step, h.pitch, h.velocity) for h in layer.hits]
+def render_bar(layer: Layer, rng: random.Random, bar: int = 0) -> list[Hit]:
+    if layer.cycle:   # polymeter: where the cycle falls in this bar
+        hits = [Hit(s, h.pitch, h.velocity) for s in range(STEPS_PER_BAR) for h in layer.hits
+                if (bar * STEPS_PER_BAR + s) % layer.cycle == h.step]
+    else:
+        hits = [Hit(h.step, h.pitch, h.velocity) for h in layer.hits]
     if layer.mutate and rng.random() < layer.mutate and hits:
         choice = rng.random()
         if choice < 0.4:                                   # drop a hit
@@ -210,7 +258,9 @@ def generate_piece(style: str, seed: int) -> tuple[Score, dict]:
     layers = [make(style, rng) for make in LAYERS_BY_STYLE[style]]
     plan = arrangement(layers, style, rng)
     breakdown_bars = set()
-    if style != "hypnotic" and rng.random() < 0.6:         # kick-less bars before the last phrase
+    if style == "experimental":                            # scattered kick-less bars
+        breakdown_bars = {b for b in range(BARS) if b % PHRASE and rng.random() < 0.12}
+    elif style != "hypnotic" and rng.random() < 0.6:       # kick-less bars before the last phrase
         breakdown_bars = set(range(3 * PHRASE - rng.choice([1, 2, 4]), 3 * PHRASE))
     hat_lfo_period = rng.choice([8, 16, 32])               # bars, "breathing" hats (hypnotic feel)
     motif_rotate_every = rng.choice([8, 16])               # hypnotic: shift the motif slowly
@@ -225,7 +275,7 @@ def generate_piece(style: str, seed: int) -> tuple[Score, dict]:
                 continue
             if layer.name == "kick" and bar in breakdown_bars:
                 continue
-            hits = render_bar(layer, rng)
+            hits = render_bar(layer, rng, bar)
             if layer.name == "motif" and style == "hypnotic":
                 shift = bar // motif_rotate_every
                 hits = [Hit((h.step + shift) % 16, h.pitch, h.velocity) for h in hits]
@@ -235,14 +285,15 @@ def generate_piece(style: str, seed: int) -> tuple[Score, dict]:
             bar_hits += hits
         if bar % PHRASE == PHRASE - 1 and rng.random() < (0.5 if style == "hypnotic" else 0.85):
             bar_hits = [h for h in bar_hits if h.step < 12 or h.pitch == KICK] + fill(style, rng)
-        if bar % PHRASE == 0 and bar > 0 and style != "hypnotic" and rng.random() < 0.7:
+        if bar % PHRASE == 0 and bar > 0 and style in ("hard_groove", "industrial") and rng.random() < 0.7:
             bar_hits.append(Hit(0, CRASH, 105))
 
         for h in bar_hits:
             step = h.step + (swing if int(h.step) % 2 == 1 and h.step == int(h.step) else 0)
             step += rng.gauss(0, jitter_steps) if h.pitch not in (KICK,) else rng.gauss(0, jitter_steps / 3)
             tick = round((bar * STEPS_PER_BAR + step) * STEP)
-            track.notes.append(Note(max(0, tick), STEP // 2, h.pitch, vel(h.velocity, rng, 5)))
+            tick = min(max(0, tick), BARS * STEPS_PER_BAR * STEP - STEP // 2)   # stay inside the piece
+            track.notes.append(Note(tick, STEP // 2, h.pitch, vel(h.velocity, rng, 5)))
 
     track.notes.sort(key=lambda n: (n.time, n.pitch))
     score = Score(TPQ)

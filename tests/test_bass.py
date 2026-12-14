@@ -16,7 +16,7 @@ def test_parse_key_and_scale():
     assert 33 in a_minor and 34 not in a_minor and all(BASS_RANGE[0] <= p <= BASS_RANGE[1] for p in a_minor)
 
 
-@pytest.mark.parametrize("style", ["hypnotic", "hard_groove", "industrial"])
+@pytest.mark.parametrize("style", ["hypnotic", "hard_groove", "industrial", "experimental"])
 def test_rule_bassline_in_key_and_range(style):
     score = bassline(style, "F", bars=4, bpm=130, seed=2)
     tr = score.tracks[0]
