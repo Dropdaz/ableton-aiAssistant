@@ -180,3 +180,20 @@ def test_song_matches_the_open_set(live_server):
     assert code == 200, body
     r = body["result"]["result"]
     assert r["matched"]["bpm"] == 128 and r["bpm"] == 128
+
+
+def test_history_and_send_later(live_server):
+    url, song = live_server
+    code, body = post(url + "/song", {"style": "industrial", "key": "E", "rules_only": True, "seed": 6})
+    assert code == 200, body
+    with urllib.request.urlopen(url + "/history") as r:
+        items = json.loads(r.read())["result"]["items"]
+    item = next(i for i in items if i["script"] == body["result"]["script"])
+    assert item["kind"] == "song" and item["preview"].endswith("full_song.wav")
+    assert len({i["script"] for i in items}) == len(items)
+    tracks = len(song.tracks)
+    code, sent = post(url + "/send", {"script": item["script"]})
+    assert code == 200, sent
+    assert len(song.tracks) == tracks + 3
+    code, bad = post(url + "/send", {"script": str(Path(__file__))})
+    assert code == 400

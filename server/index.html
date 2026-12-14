@@ -41,6 +41,7 @@
   <button data-tab="drums">Drums</button>
   <button data-tab="clip">Selected clip</button>
   <button data-tab="analyze">Analyze</button>
+  <button data-tab="history">History</button>
 </nav>
 
 <!-- text commands and descriptions -->
@@ -147,6 +148,13 @@
   <button class="go" type="submit">Analyze</button>
 </form>
 
+<!-- earlier results -->
+<form id="history">
+  <p class="hint" style="grid-column: 1 / -1">Earlier tracks and songs: listen to the preview, or send one to Live
+    (on new tracks; made while Live was closed, for example).</p>
+  <div id="hist" style="grid-column: 1 / -1"></div>
+</form>
+
 <div id="player"></div>
 <pre id="out">Ready.</pre>
 <script>
@@ -240,6 +248,32 @@
     if ($("c_key").value) body.key = $("c_key").value;
     if ($("c_scale").value) body.scale = $("c_scale").value;
     call("/accompany", body, b, a === "bass" ? slow : "Working…"); };
+
+  async function loadHistory() {
+    const j = await (await fetch("/history")).json();
+    const box = $("hist");
+    box.innerHTML = "";
+    if (!j.ok || !j.result.items.length) { box.textContent = "Nothing generated yet."; return; }
+    for (const it of j.result.items) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; gap:10px; align-items:center; margin:6px 0; flex-wrap:wrap";
+      const label = document.createElement("span");
+      label.textContent = (it.kind === "song" ? "♪ song  " : "▸ track  ") + it.name;
+      label.style.minWidth = "320px";
+      row.append(label);
+      if (it.preview) {
+        const a = document.createElement("audio");
+        a.controls = true; a.preload = "none"; a.src = "/audio?path=" + encodeURIComponent(it.preview);
+        row.append(a);
+      }
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = "Send to Live";
+      b.onclick = () => call("/send", {script: it.script, arrangement: $("a_arr").checked}, b, "Sending to Live…");
+      row.append(b);
+      box.append(row);
+    }
+  }
+  document.querySelector('nav button[data-tab="history"]').addEventListener("click", loadHistory);
 
   $("analyze").onsubmit = e => { e.preventDefault();
     const body = $("als").value.trim() ? {als: $("als").value.trim()} : {};

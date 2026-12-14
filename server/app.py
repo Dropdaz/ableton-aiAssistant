@@ -16,6 +16,8 @@ Endpoints (POST bodies are JSON objects, every field optional unless noted):
   POST /song                 whole track as new scenes (intro .. outro): style, key, scale, bpm, seed,
                              form (classic, extended, dj), arrangement (timeline instead of scenes,
                              Live 12.1+), rules_only, kit, ableton, dry_run
+  GET  /history              latest arrangements and songs (preview, script)
+  POST /send                 send an earlier result to Live: script (session.txt / song.txt), arrangement
   POST /analyze              als (path to a .als file) or, without it, the open set
   POST /vary                 track, clip (default: the selected clip), mode (vary|continue|fill|infill),
                              bars (continue), start_bar + end_bar (infill), lock_kick, seed, dry_run
@@ -105,6 +107,36 @@ class Generator:
         if req.get("personal") is False or not self.HARMONY.exists():
             return None
         return json.loads(self.HARMONY.read_text(encoding="utf-8"))
+
+    # ------------------------------------------------------------ earlier results
+    def _roots(self):
+        return [(ROOT / "generated").resolve(), Path(self.out_dir).resolve()]
+
+    def history(self, req: dict | None = None) -> dict:
+        """The latest arrangements and songs (newest first), with their preview and script."""
+        items, seen = [], set()
+        for root in {r for r in self._roots() if r.exists()}:
+            for script in list(root.glob("**/session.txt")) + list(root.glob("**/song.txt")):
+                if script.resolve() in seen:          # the server's folder can be inside generated/
+                    continue
+                seen.add(script.resolve())
+                folder = script.parent
+                wav = next((folder / n for n in ("full_song.wav", "preview.wav") if (folder / n).exists()), None)
+                items.append({"name": folder.name, "kind": "song" if script.name == "song.txt" else "track",
+                              "script": str(script), "preview": str(wav) if wav else None,
+                              "time": script.stat().st_mtime})
+        items.sort(key=lambda x: -x["time"])
+        return {"items": items[:int((req or {}).get("limit", 30))]}
+
+    def send(self, req: dict) -> dict:
+        """Send an earlier result (its session.txt / song.txt) to Live, on new tracks."""
+        script = Path(str(req.get("script", ""))).resolve()
+        if script.name not in ("session.txt", "song.txt") or not script.is_file()                 or not any(script.is_relative_to(r) for r in self._roots()):
+            raise ValueError("script must be a session.txt or song.txt from the generated folder")
+        from build_song import send_song
+        with self.client(req) as live:
+            return send_song(live, script, bool(req.get("arrangement")) and script.name == "song.txt",
+                             log=lambda *_: None)
 
     def _match(self, req: dict) -> dict:
         """Fill key / scale / bpm from req["match"] ("live" or a .als path), unless given."""
@@ -422,7 +454,7 @@ class Generator:
 
 
 ROUTES = {"/generate": "run", "/arrange": "arrange", "/song": "song", "/analyze": "analyze", "/vary": "vary",
-          "/accompany": "accompany", "/transpose": "transpose", "/prompt": "prompt"}
+          "/accompany": "accompany", "/transpose": "transpose", "/prompt": "prompt", "/send": "send"}
 
 
 def make_handler(gen: Generator):
@@ -458,6 +490,8 @@ def make_handler(gen: Generator):
                 self._send(200, {"ok": True, "model": gen.model_path, "styles": sorted(STYLES)})
             elif self.path == "/live":
                 self._guard(gen.live_overview)
+            elif self.path == "/history":
+                self._guard(gen.history)
             elif self.path.startswith("/audio?path="):
                 self._audio(urllib.parse.unquote(self.path.split("=", 1)[1]))
             else:
