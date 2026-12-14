@@ -101,3 +101,35 @@ def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: 
     score.tempos.append(Tempo(0, float(bpm)))
     score.tracks.append(track)
     return score
+
+
+def follow_chords(bass: Score, pad: Score, key: str) -> Score:
+    """The bass moves with the pad's chords: within each chord, notes on the key's root go to the
+    chord's root (nearest octave, kept in the bass range). Rhythm, the other notes and the input are
+    left alone. Lines played mostly on the root (the model's habit) then follow the harmony."""
+    key_pc = parse_key(key)
+    chords = pad.tracks[0].notes if pad.tracks else []
+    scale_t = bass.ticks_per_quarter / pad.ticks_per_quarter
+
+    def chord_root(t):
+        sounding = [n.pitch for n in chords if n.time * scale_t <= t + 1 < (n.time + n.duration) * scale_t + 1]
+        return min(sounding) % 12 if sounding else None
+
+    out = Score(bass.ticks_per_quarter)
+    for tempo in bass.tempos:
+        out.tempos.append(Tempo(tempo.time, tempo.qpm))
+    for tr in bass.tracks:
+        new = Track(tr.name, tr.program, tr.is_drum)
+        for n in tr.notes:
+            pitch = n.pitch
+            target = chord_root(n.time)
+            if target is not None and pitch % 12 == key_pc and target != key_pc:
+                shift = (target - key_pc) % 12
+                pitch += shift if shift <= 6 else shift - 12
+                while pitch < BASS_RANGE[0]:
+                    pitch += 12
+                while pitch > BASS_RANGE[1] + 12:
+                    pitch -= 12
+            new.notes.append(Note(n.time, n.duration, pitch, n.velocity))
+        out.tracks.append(new)
+    return out

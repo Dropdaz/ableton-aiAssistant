@@ -42,7 +42,7 @@ from symusic import Note, Score, Tempo, Track  # noqa: E402
 from arrange import CHAINS, DRUM_CHAIN, KITS, automation_for, make_parts, score_notes  # noqa: E402
 from automation.curves import BEATS_PER_BAR, energy_per_bar, volume_fade  # noqa: E402
 from session import language as L  # noqa: E402
-from techno_bass import STYLE_SCALE  # noqa: E402
+from techno_bass import STYLE_SCALE, follow_chords  # noqa: E402
 from techno_pad import pad  # noqa: E402
 
 # (section, bars, take, first bar of the take, kind); a take is one 32-bar generation.
@@ -116,14 +116,15 @@ def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=N
     """section -> part -> Score, and the tempo."""
     takes = {}
     for i, take in enumerate(sorted({t for _, _, t, _, _ in FORMS[form]})):
-        takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models, harmony)
+        takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models, harmony,
+                                      follow=False)
     song = {}
     for i, (name, bars, take, first, kind) in enumerate(FORMS[form]):
         parts = takes[take]
         pad_part = pad(style, key, bars, bpm, seed + i, scale, harmony=harmony)
         if kind == "groove":
             song[name] = {"drums": _filtered(parts["drums"], lambda p: True, first, bars, bpm),
-                          "bass": parts["bass"], "pad": pad_part}
+                          "bass": follow_chords(parts["bass"], pad_part, key), "pad": pad_part}
         elif kind == "breakdown":
             song[name] = {"drums": build_up(_filtered(parts["drums"], NO_KICK_SNARE, first, bars, bpm), bars),
                           "pad": pad_part}

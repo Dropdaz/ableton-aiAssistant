@@ -144,6 +144,13 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — Monotone model bass: follow the chords
+- Hypnotic bass from the base model (32 bars over fine-tuned drums, F minor, seed 3), share of notes on the root:
+  root_bias 1.5 → 100 % (2 pitches), 0.5 → 98 %, 0.0 → 98 %; with the new seed (a turn every second bar): 1.5 → 98 %, 0.5 → 99 %, 0.5 with 4 seed bars → 99 %. The pitch bias hardly matters: the model copies the root-heavy seed and stays there.
+- Change: the bass now follows the pad's chords (`techno_bass.follow_chords`): within each chord, notes on the key's root move to the chord's root (nearest octave). The model keeps its rhythm, the harmony moves with the pad (e.g. hypnotic F, F, Db, F per 8 bars). Songs follow each section's own pad.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

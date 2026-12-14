@@ -32,7 +32,7 @@ from symusic import Score, Tempo  # noqa: E402
 from automation.curves import (drive_lane, drum_filter_lane, energy_per_bar, filter_lane, organic, sample,  # noqa: E402
                                sections, simplify, space_lane, texture_lane, volume_fade)
 from session import language as L  # noqa: E402
-from techno_bass import STYLE_SCALE, bassline  # noqa: E402
+from techno_bass import STYLE_SCALE, bassline, follow_chords  # noqa: E402
 from techno_pad import pad  # noqa: E402
 
 BEATS_PER_BAR = 4
@@ -77,7 +77,7 @@ def _single_track(track, bpm, tpq=480) -> Score:
 
 
 def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, scale=None, models=None,
-               harmony=None):
+               harmony=None, follow=True):
     """Drums, bass and pad scores for one track.
 
     models: optional {"drums": model, "velocity": VelocityModel, "bass": model}
@@ -109,7 +109,8 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
         bass = _single_track(track, bpm)
         log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
     pads = pad(style, key, bars, bpm, seed, scale, harmony=harmony)
-    return {"drums": drums, "bass": bass, "pad": pads}, bpm
+    # follow=False: the caller lays the bass under other pads (songs) and follows those itself
+    return {"drums": drums, "bass": follow_chords(bass, pads, key) if follow else bass, "pad": pads}, bpm
 
 
 def automation_for(style, energy, seed, profile=None) -> dict:
