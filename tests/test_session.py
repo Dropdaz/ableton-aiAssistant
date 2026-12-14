@@ -134,3 +134,19 @@ AUTOMATE pad "Drifting Ambient Pad" position 0:0.2 4:0.6
     assert "Osc 1 Pos" in track.clip_slots[0].clip.envelopes
     with pytest.raises(Exception, match="no device or preset"):
         live.call("load_device", track_index=1, name="Wavetable/Nope")
+
+
+def test_missing_preset_falls_back_to_the_bare_device(song):  # noqa: F811
+    from ableton.client import LiveError
+    client = Client(song)
+    real = client.call
+
+    def call(command, **params):
+        if command == "load_device" and "/" in params.get("name", ""):
+            raise LiveError("no device or preset called %r found in the browser" % params["name"])
+        return real(command, **params)
+    client.call = call
+    dec = Decoder(client, strict=False, log=lambda *_: None)
+    dec.run(L.parse('TRACK s name="AI stab"\nDEVICE s "Wavetable/Not A Preset"\nSET s Wavetable position=0.3'))
+    assert dec.tracks["s"].devices == [("Wavetable/Not A Preset", 0)]
+    assert len(dec.warnings) == 1

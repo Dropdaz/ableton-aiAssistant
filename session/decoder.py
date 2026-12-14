@@ -137,6 +137,12 @@ class Decoder:
         t = self.tracks[op.handle]
         if isinstance(op, L.DeviceOp):
             r = self._lenient_call("load_device", track_index=t.index, name=op.device)
+            if r is None and "/" in op.device:
+                # preset not in this Live install: the bare device ("Wavetable") still plays the part
+                base = op.device.split("/")[0]
+                r = self._lenient_call("load_device", track_index=t.index, name=base)
+                if r is not None:
+                    self.log(f"{op.handle}: preset {op.device!r} not found, loaded {base} instead")
             if r is None:
                 return
             idx = r.get("device_index")
