@@ -132,7 +132,10 @@ def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=N
                                        rest_bars=8 if name == first_groove else 0)}
         elif kind == "breakdown":
             song[name] = {"drums": build_up(_filtered(parts["drums"], NO_KICK_SNARE, first, bars, bpm), bars),
-                          "pad": pad_part}
+                          "pad": pad_part,
+                          # a teaser of the stab in the last 4 bars, under the still-closed filter
+                          "stab": stab(style, key, pad_part, bars, bpm, seed + i + 7, scale,
+                                       rest_bars=max(0, bars - 4))}
         elif kind == "drums":
             song[name] = {"drums": _filtered(parts["drums"], lambda p: True, first, bars, bpm)}
         else:  # intro / outro
