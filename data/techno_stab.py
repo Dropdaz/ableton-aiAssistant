@@ -19,7 +19,7 @@ from pathlib import Path
 from symusic import Note, Score, Tempo, Track
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from techno_bass import SCALES, STYLE_SCALE, euclid_steps, parse_key  # noqa: E402
+from techno_bass import SCALES, STYLE_SCALE, chord_notes, euclid_steps, parse_key  # noqa: E402
 
 TPQ = 480
 STEP = TPQ // 4
@@ -30,10 +30,8 @@ STAB_RANGE = (60, 84)
 
 def _chord_at(pad: Score, tick: int) -> list[int]:
     """Pitches of the pad's main track sounding at `tick` (scaled to this module's TPQ)."""
-    if not pad.tracks:
-        return []
     k = TPQ / pad.ticks_per_quarter
-    return sorted(n.pitch for n in pad.tracks[0].notes
+    return sorted(n.pitch for n in chord_notes(pad)
                   if n.time * k <= tick + 1 < (n.time + n.duration) * k + 1)
 
 

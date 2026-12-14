@@ -103,12 +103,18 @@ def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: 
     return score
 
 
+def chord_notes(pad: Score) -> list:
+    """Notes of the pad's chord track: the one named "Pad" (not the drone), else the first."""
+    track = next((t for t in pad.tracks if t.name == "Pad"), pad.tracks[0] if pad.tracks else None)
+    return list(track.notes) if track is not None else []
+
+
 def follow_chords(bass: Score, pad: Score, key: str) -> Score:
     """The bass moves with the pad's chords: within each chord, notes on the key's root go to the
     chord's root (nearest octave, kept in the bass range). Rhythm, the other notes and the input are
     left alone. Lines played mostly on the root (the model's habit) then follow the harmony."""
     key_pc = parse_key(key)
-    chords = pad.tracks[0].notes if pad.tracks else []
+    chords = chord_notes(pad)
     scale_t = bass.ticks_per_quarter / pad.ticks_per_quarter
 
     def chord_root(t):
