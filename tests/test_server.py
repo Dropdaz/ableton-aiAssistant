@@ -108,3 +108,18 @@ def test_prompt_arrange_rules_only_and_errors(live_server):
     assert post(url + "/prompt", {"text": "hola"})[0] == 400
     assert post(url + "/transpose", {"semitones": 99})[0] == 400
     assert post(url + "/arrange", {"bars": 64})[0] == 400
+
+
+def test_fill_and_infill_keep_the_rest_of_the_clip(live_server):
+    url, song = live_server
+    original = list(song.tracks[0].clip_slots[0].clip.notes)
+    code, body = post(url + "/prompt", {"text": "relleno"})
+    assert code == 200, body
+    new = song.tracks[0].clip_slots[body["result"]["result"]["ableton"]["clip_index"]].clip
+    assert new.length == 4.0
+    first_half = sorted((n[0], n[1]) for n in new.notes if n[1] < 2.0)
+    assert first_half == sorted((n[0], n[1]) for n in original if n[1] < 2.0)   # only the last 2 beats change
+    code, body = post(url + "/vary", {"mode": "infill", "start_bar": 0, "end_bar": 1, "seed": 4})
+    assert code == 200, body
+    assert post(url + "/vary", {"mode": "infill", "start_bar": 0, "end_bar": 9})[0] == 400
+    assert song.tracks[0].clip_slots[0].clip.notes == original

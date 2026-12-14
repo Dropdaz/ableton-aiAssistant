@@ -47,7 +47,7 @@
 <form id="prompt" class="on">
   <textarea id="text" placeholder="dark hypnotic track in F minor, 128 bpm, 32 bars"></textarea>
   <p class="hint">Descriptions: “tema industrial oscuro en Mi frigio a 140”, “hard groove drums, loose and wild”.
-    Commands: <i>analyze</i>, <i>vary</i>, <i>continue 8 bars</i>, <i>bass in A</i>, <i>pad en Fa menor</i>,
+    Commands: <i>analyze</i>, <i>vary</i>, <i>continue 8 bars</i>, <i>fill</i>, <i>infill bars 2-4</i>, <i>bass in A</i>, <i>pad en Fa menor</i>,
     <i>transpose track 1 clip 0 +3</i>, <i>tempo 132</i>. Without a track/clip, the selected clip is used.</p>
   <label for="p_live">Send to Ableton</label>
   <div class="row"><input id="p_live" type="checkbox" checked> <input id="p_kit" placeholder="Drum Rack kit name (optional)"></div>
@@ -112,12 +112,17 @@
   <select id="c_action">
     <option value="vary">Vary the loop</option>
     <option value="continue">Continue it</option>
+    <option value="fill">Fill: new last bar leading back to the start</option>
+    <option value="infill">Regenerate some bars (hearing before and after)</option>
     <option value="bass">Add a bassline (new track)</option>
     <option value="pad">Add a pad (new track)</option>
     <option value="transpose">Transpose (new clip)</option>
   </select>
   <label for="c_bars">Bars (continue)</label>
   <input id="c_bars" type="number" min="1" max="64" value="8">
+  <label for="c_from">Bars (regenerate)</label>
+  <div class="row">from <input id="c_from" type="number" min="0" value="1" style="width:5em">
+    to <input id="c_to" type="number" min="1" value="2" style="width:5em"> <span>(0 = first bar, end excluded)</span></div>
   <label for="c_kick">Keep the kick</label>
   <input id="c_kick" type="checkbox">
   <label for="c_key">Key (bass/pad)</label>
@@ -207,8 +212,9 @@
 
   $("clip").onsubmit = e => { e.preventDefault();
     const a = $("c_action").value, b = btn(e.target);
-    if (a === "vary" || a === "continue")
-      return call("/vary", {mode: a, bars: Number($("c_bars").value), lock_kick: $("c_kick").checked}, b, slow);
+    if (["vary", "continue", "fill", "infill"].includes(a))
+      return call("/vary", {mode: a, bars: Number($("c_bars").value), lock_kick: $("c_kick").checked,
+                            start_bar: Number($("c_from").value), end_bar: Number($("c_to").value)}, b, slow);
     if (a === "transpose") return call("/transpose", {semitones: Number($("c_semi").value)}, b, "Working…");
     const body = {part: a};
     if ($("c_key").value) body.key = $("c_key").value;

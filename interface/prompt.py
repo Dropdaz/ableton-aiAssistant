@@ -7,6 +7,8 @@ Commands (deterministic edits and tools):
     tempo 132
     vary [track 2 clip 0]                 varia la pista 2 clip 0
     continue track 2 clip 0 8 bars        continua ... 8 compases
+    fill [track 2 clip 0]                 relleno         (last bar becomes a fill, NEW clip)
+    infill bars 2-4                       regenera compases 2 a 4 (bars 2 and 3, NEW clip)
     bass in A for track 2 clip 0          bajo en La para la pista 2
     pad in F minor                        pad en Fa menor
     transpose track 1 clip 0 +3           transpone ... -2     (into a NEW clip)
@@ -141,6 +143,16 @@ def parse_prompt(text: str) -> dict:
                                              "lock_kick": _has(t, ["kick", "bombo"])}}
     if first in ("continue", "continua", "continúa", "continuar", "extend", "alarga"):
         return {"action": "vary", "params": {**_track_clip(t), "mode": "continue", "bars": _bars(t) or 8,
+                                             "lock_kick": _has(t, ["kick", "bombo"])}}
+    if first in ("fill", "relleno", "rellena", "redoble"):
+        return {"action": "vary", "params": {**_track_clip(t), "mode": "fill",
+                                             "lock_kick": _has(t, ["kick", "bombo"])}}
+    if first in ("infill", "regenerate", "regenera", "rehaz", "redo"):
+        m = re.search(r"(\d+)\s*(?:-|to|a|hasta)\s*(\d+)", t)
+        if not m:
+            raise PromptError("infill needs a bar range, e.g. 'infill bars 2-3' (0-based, end excluded)")
+        return {"action": "vary", "params": {**_track_clip(t[:m.start()] + " " + t[m.end():]), "mode": "infill",
+                                             "start_bar": int(m.group(1)), "end_bar": int(m.group(2)),
                                              "lock_kick": _has(t, ["kick", "bombo"])}}
     if first in ("transpose", "transpone", "transponer", "transporta"):
         m = re.search(r"([+-]\d+)\s*(?:semitones?|semitonos?|st)?\s*$", t)

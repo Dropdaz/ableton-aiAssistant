@@ -1,9 +1,13 @@
-"""Continue or vary an existing drum clip from the open Live set (or a MIDI file).
+"""Continue, vary or infill an existing drum clip from the open Live set (or a MIDI file).
 
   continue  the clip is the prompt; the model writes what comes next
             (e.g. 4 bars in -> 12 new bars out), into a NEW clip
   vary      the model plays the clip's length again after hearing it, so the
             result is a variation of the same loop, into a NEW clip
+  fill      a copy of the clip whose last bar is regenerated (a fill leading
+            back to the start), into a NEW clip
+  infill    a copy with bars --from-bar..--to-bar regenerated, hearing what
+            comes before and after them (AMT anticipation), into a NEW clip
 
 The original clip is only read, never changed. The clip is looped to at least
 `--context-bars` bars before prompting, so a 1-bar loop still gives the model
@@ -97,6 +101,71 @@ def continue_loop(model, velocity: VelocityModel, loop: Score, loop_beats: float
     return new
 
 
+def infill(model, velocity: VelocityModel, clip: Score, start_beat: float, end_beat: float,
+           lock_kick: bool = False, seed: int = 0, top_p: float = 0.95, temperature: float = 1.0,
+           quantize: float = 0.5, lookahead_beats: float = 8.0) -> Score:
+    """Regenerate [start_beat, end_beat) of a clip, hearing what comes before AND after.
+
+    The material after the gap is given to the model as anticipated controls
+    (AMT's infilling mode), so the new bars lead back into it. Notes outside
+    the gap are copied unchanged from the original.
+    """
+    if not 0 <= start_beat < end_beat:
+        raise ValueError("need 0 <= start_beat < end_beat")
+    bpm = clip.tempos[0].qpm
+    tpq = clip.ticks_per_quarter
+    sec_per_beat = 60 / bpm
+    events, _ = score_to_events(clip)
+    triples = [events[i:i + 3] for i in range(0, len(events), 3)]
+    gap_start = TIME_OFFSET + round(start_beat * sec_per_beat * TIME_RESOLUTION)
+    gap_end = TIME_OFFSET + round(end_beat * sec_per_beat * TIME_RESOLUTION)
+    clip_end_beat = max((n.end for t in clip.tracks for n in t.notes), default=0) / tpq
+    stop_beat = min(max(end_beat, clip_end_beat), end_beat + lookahead_beats)
+    after = [t for tr in triples if tr[0] >= gap_end for t in tr]
+    locked = ()
+    inside_kick = []
+    if lock_kick:
+        inside_kick = [t for tr in triples if gap_start <= tr[0] < gap_end
+                       and (tr[2] - NOTE_OFFSET) % 128 == KICK for t in tr]
+        locked = (KICK,)
+    cfg = SamplingConfig(top_p=top_p, temperature=temperature, exclude_pitches=locked)
+    result = continue_events(model, events, start_beat * sec_per_beat,
+                             max(stop_beat, end_beat + 0.25) * sec_per_beat, cfg, seed=seed,
+                             controls=inside_kick + after)
+    generated = events_to_score(result, round(bpm), quantize, velocity, random.Random(seed))
+    lo, hi = round(start_beat * tpq), round(end_beat * tpq)
+    scale = tpq / generated.ticks_per_quarter
+    out = Score(tpq)
+    out.tempos.append(Tempo(0, float(bpm)))
+    tr = Track("Drums", 0, True)
+    for t in clip.tracks:
+        tr.notes.extend(Note(n.time, n.duration, n.pitch, n.velocity) for n in t.notes if not lo <= n.time < hi)
+    for t in generated.tracks:
+        for n in t.notes:
+            time = round(n.time * scale)
+            if lo <= time < hi:
+                tr.notes.append(Note(time, max(1, min(round(n.duration * scale), hi - time)), n.pitch, n.velocity))
+    tr.notes.sort(key=lambda n: (n.time, n.pitch))
+    out.tracks.append(tr)
+    return out
+
+
+def fill_loop(model, velocity: VelocityModel, loop: Score, loop_beats: float, fill_beats: float | None = None,
+              lock_kick: bool = False, seed: int = 0, top_p: float = 0.95, temperature: float = 1.1,
+              quantize: float = 0.5) -> Score:
+    """The loop with its last bar (half a bar for 1-bar loops) replaced by a fill.
+
+    The loop is played twice so the model hears where the fill must lead back
+    to; only the first pass is returned.
+    """
+    if fill_beats is None:
+        fill_beats = 4.0 if loop_beats >= 8 else 2.0
+    twice = loop_to(loop, loop_beats, 2 * loop_beats)
+    filled = infill(model, velocity, twice, loop_beats - fill_beats, loop_beats, lock_kick, seed, top_p,
+                    temperature, quantize)
+    return filled.clip(0, round(loop_beats * filled.ticks_per_quarter), clip_end=True)
+
+
 def len_beats(score: Score) -> float:
     return max((n.end for n in score.tracks[0].notes), default=0) / TPQ
 
@@ -109,7 +178,10 @@ def main() -> None:
     p.add_argument("--clip", type=int, default=0, help="clip slot index in Live")
     p.add_argument("--bpm", type=float, default=None, help="offline mode: tempo (default: from the file)")
     p.add_argument("--loop-beats", type=float, default=None, help="loop length (default: clip/file length)")
-    p.add_argument("--mode", choices=["continue", "vary"], default="vary")
+    p.add_argument("--mode", choices=["continue", "vary", "fill", "infill"], default="vary",
+                   help="fill = regenerate the last bar; infill = regenerate --from-bar .. --to-bar")
+    p.add_argument("--from-bar", type=int, default=None, help="infill: first bar to regenerate (0-based)")
+    p.add_argument("--to-bar", type=int, default=None, help="infill: bar where the original resumes")
     p.add_argument("--bars", type=int, default=8, help="continue mode: bars to write")
     p.add_argument("--context-bars", type=int, default=4)
     p.add_argument("--lock-kick", action="store_true", help="keep the loop's kick pattern in the new part")
@@ -146,8 +218,18 @@ def main() -> None:
         print(f"Read '{name}' from track {args.track}: {len(clip['notes'])} notes, {loop_beats:g} beats at {bpm:g} BPM")
 
     model = load_model(args.model)
-    new = continue_loop(model, velocity, loop, loop_beats, args.mode, args.bars, args.context_bars,
-                        args.lock_kick, args.seed, args.top_p, args.temperature, args.quantize)
+    if args.mode in ("fill", "infill"):
+        if args.mode == "fill":
+            new = fill_loop(model, velocity, loop, loop_beats, lock_kick=args.lock_kick, seed=args.seed,
+                            top_p=args.top_p, temperature=args.temperature, quantize=args.quantize)
+        else:
+            if args.from_bar is None or args.to_bar is None:
+                p.error("--mode infill needs --from-bar and --to-bar")
+            new = infill(model, velocity, loop, args.from_bar * 4.0, args.to_bar * 4.0, args.lock_kick,
+                         args.seed, args.top_p, args.temperature, args.quantize)
+    else:
+        new = continue_loop(model, velocity, loop, loop_beats, args.mode, args.bars, args.context_bars,
+                            args.lock_kick, args.seed, args.top_p, args.temperature, args.quantize)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}_{args.mode}_{args.seed:03d}.mid"
@@ -157,7 +239,7 @@ def main() -> None:
     if live is not None:
         from ableton.client import AbletonClient, score_to_clip_notes
         notes, length = score_to_clip_notes(new)
-        if args.mode == "vary":
+        if args.mode != "continue":
             length = loop_beats
         target = AbletonClient(dry_run=True) if args.dry_run else live
         c = target.call("create_clip", track_index=args.track, length_beats=length,

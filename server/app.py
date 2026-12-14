@@ -14,8 +14,8 @@ Endpoints (POST bodies are JSON objects, every field optional unless noted):
   POST /arrange              full track: style, key, scale, bars (8..32), bpm, seed, rules_only, kit,
                              ableton, dry_run
   POST /analyze              als (path to a .als file) or, without it, the open set
-  POST /vary                 track, clip (default: the selected clip), mode (vary|continue), bars,
-                             lock_kick, seed, dry_run
+  POST /vary                 track, clip (default: the selected clip), mode (vary|continue|fill|infill),
+                             bars (continue), start_bar + end_bar (infill), lock_kick, seed, dry_run
   POST /accompany            part (bass|pad), track, clip (default: selection), key, scale, style,
                              seed, dry_run
   POST /transpose            track, clip (default: selection), semitones (required), dry_run
@@ -199,20 +199,32 @@ class Generator:
 
     # ------------------------------------------------------------ editing existing material (phase 6)
     def vary(self, req: dict) -> dict:
+        """vary / continue / fill (last bar) / infill (start_bar..end_bar) a clip, into a NEW clip."""
         from ableton.client import score_to_clip_notes
-        from continue_clip import continue_loop, notes_to_score
+        from continue_clip import continue_loop, fill_loop, infill, notes_to_score
         mode = req.get("mode", "vary")
-        if mode not in ("vary", "continue"):
-            raise ValueError("mode must be vary or continue")
+        if mode not in ("vary", "continue", "fill", "infill"):
+            raise ValueError("mode must be vary, continue, fill or infill")
         bars = _num(req, "bars", 8, 1, 64, int)
         seed = int(req.get("seed", time.time_ns() % 100000))
         track, clip, info, bpm = self._read_clip(req)
         loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
+        source = notes_to_score(info["notes"], bpm)
+        lock_kick = bool(req.get("lock_kick"))
         with self.lock:
-            new = continue_loop(self.model, self.velocity, notes_to_score(info["notes"], bpm), loop_beats, mode,
-                                bars, lock_kick=bool(req.get("lock_kick")), seed=seed)
+            if mode == "fill":
+                new = fill_loop(self.model, self.velocity, source, loop_beats, lock_kick=lock_kick, seed=seed)
+            elif mode == "infill":
+                start = _num(req, "start_bar", None, 0, 1024, int)
+                end = _num(req, "end_bar", None, 1, 1024, int)
+                if start is None or end is None or end <= start or end * 4 > loop_beats + 1e-6:
+                    raise ValueError("infill needs start_bar < end_bar inside the clip")
+                new = infill(self.model, self.velocity, source, start * 4.0, end * 4.0, lock_kick, seed)
+            else:
+                new = continue_loop(self.model, self.velocity, source, loop_beats, mode, bars,
+                                    lock_kick=lock_kick, seed=seed)
         notes, length = score_to_clip_notes(new)
-        if mode == "vary":
+        if mode != "continue":
             length = loop_beats
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"track{track}_clip{clip}_{mode}_{seed:05d}.mid"
