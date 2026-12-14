@@ -108,17 +108,32 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
     return {"drums": drums, "bass": bass, "pad": pads}, bpm
 
 
-def automation_for(style, energy, seed) -> dict:
-    """part -> [(device, control, points)] in normalized values."""
+def automation_for(style, energy, seed, profile=None) -> dict:
+    """part -> [(device, control, points)] in normalized values.
+
+    profile: the author's automation habits (automation/learn.py); the filter and space lanes then
+    move at the author's pace and get the author's typical sweeps and jumps.
+    """
+    from automation.learn import gestures, motion
+    fm, sm = (motion(style, profile, "filter"), motion(style, profile, "space")) if profile else (None, None)
+
+    def filt(seed_, base):
+        lane = filter_lane(energy, style, seed_, base=base, motion=fm)
+        return gestures(lane, profile, "filter", seed_ + 1) if profile else lane
+
+    def space(seed_, base):
+        lane = space_lane(energy, style, seed_, base=base, motion=sm)
+        return gestures(lane, profile, "space", seed_ + 1, chance=0.35) if profile else lane
+
     bars = len(energy)
     total = bars * BEATS_PER_BAR
     bass_chain, pad_chain = CHAINS["bass"][style], CHAINS["pad"][style]
     lanes = {
-        "drums": [("mixer", "send a", space_lane(energy, style, seed + 10, base=0.05))],
-        "bass": [("Auto Filter", "cutoff", filter_lane(energy, style, seed + 20, base=0.5))],
+        "drums": [("mixer", "send a", space(seed + 10, 0.05))],
+        "bass": [("Auto Filter", "cutoff", filt(seed + 20, 0.5))],
         "pad": [
-            ("Auto Filter", "cutoff", filter_lane(energy, style, seed + 30, base=0.4)),
-            ("Hybrid Reverb", "mix", space_lane(energy, style, seed + 40, base=0.35)),
+            ("Auto Filter", "cutoff", filt(seed + 30, 0.4)),
+            ("Hybrid Reverb", "mix", space(seed + 40, 0.35)),
             ("mixer", "volume", volume_fade(bars, fade_in_bars=4, level=0.75)),
         ],
     }
@@ -135,15 +150,15 @@ def automation_for(style, energy, seed) -> dict:
         fb = simplify(sample(organic(0.4, 0.15, seed + 70, 8), total, 1.0), 0.02)
         lanes["pad"].append(("Echo", "feedback", fb))
     if "Spectral Time" in pad_chain:
-        lanes["pad"].append(("Spectral Time", "mix", space_lane(energy, style, seed + 90, base=0.15)))
+        lanes["pad"].append(("Spectral Time", "mix", space(seed + 90, 0.15)))
     if "Corpus" in pad_chain:
-        lanes["pad"].append(("Corpus", "mix", space_lane(energy, style, seed + 80, base=0.2)))
+        lanes["pad"].append(("Corpus", "mix", space(seed + 80, 0.2)))
     return lanes
 
 
-def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None) -> list:
+def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None, profile=None) -> list:
     """Statements for one part: new track, devices (or kit), clip, notes, automation."""
-    lanes = automation_for(style, energy, seed)
+    lanes = automation_for(style, energy, seed, profile)
     ops = [L.TrackOp(part, name or f"AI {part} ({style}, {key})")]
     if part == "drums":
         ops.append(L.KitOp(part, kit or KITS.get(style, "")))
@@ -156,16 +171,16 @@ def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None) -> l
     return ops
 
 
-def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_prefix="AI") -> list:
+def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_prefix="AI", profile=None) -> list:
     ops = [L.Tempo(bpm)]
     for part in ("drums", "bass", "pad"):
         ops += part_ops(part, style, key, bars, files[part], energy, seed, kit,
-                        name=f"{name_prefix} {part} ({style}, {key})")
+                        name=f"{name_prefix} {part} ({style}, {key})", profile=profile)
     return ops
 
 
 def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_only=False, scale=None,
-                      kit="", models=None, log=print) -> dict:
+                      kit="", models=None, log=print, profile=None) -> dict:
     """Generate the parts, write their MIDI files and the session script. Returns paths and info."""
     parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models)
     scale = scale or STYLE_SCALE[style]
@@ -177,7 +192,7 @@ def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_on
         score.dump_midi(path)
         files[part] = path.name
     energy = energy_per_bar(score_notes(parts["drums"]), bars)
-    ops = build_script(style, key, bars, bpm, files, energy, seed, kit)
+    ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
     script = out / "session.txt"
     secs = sections(energy)
     script.write_text(script_header(style, key, scale, bpm, bars, seed, secs) + L.to_text(ops), encoding="utf-8")
@@ -194,7 +209,7 @@ def script_header(style, key, scale, bpm, bars, seed, secs) -> str:
             f"# sections: {', '.join(s['kind'] for s in secs)}\n")
 
 
-def rescript(folder: Path, kit: str = "") -> Path:
+def rescript(folder: Path, kit: str = "", profile=None) -> Path:
     """Rewrite session.txt of an earlier arrangement from its MIDI files (e.g. after
     changing CHAINS or the automation), without running the models again."""
     script = Path(folder) / "session.txt"
@@ -205,7 +220,7 @@ def rescript(folder: Path, kit: str = "") -> Path:
     bpm, bars, seed = int(bpm), int(bars), int(seed)
     files = {p: f"{p}.mid" for p in ("drums", "bass", "pad")}
     energy = energy_per_bar(score_notes(Score(str(Path(folder) / files["drums"]))), bars)
-    ops = build_script(style, key, bars, bpm, files, energy, seed, kit)
+    ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
     script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy)) + L.to_text(ops),
                       encoding="utf-8")
     return script
@@ -229,14 +244,20 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rules-only", action="store_true", help="no model: rule-based drums and bass (fast)")
     ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
+    ap.add_argument("--profile", type=Path, default=None,
+                    help="automation habits learned from your sets (python -m automation.learn your.als ...)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/arrange"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set")
     ap.add_argument("--ableton-dry-run", action="store_true", help="print the Live calls instead")
     ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier arrangement folder "
                     "(rewrites its session.txt; no generation)")
     args = ap.parse_args(argv)
+    profile = None
+    if args.profile:
+        from automation.learn import load
+        profile = load(args.profile)
     if args.from_dir:
-        script = rescript(args.from_dir, args.kit)
+        script = rescript(args.from_dir, args.kit, profile)
         print(f"rewrote {script}")
         if args.ableton or args.ableton_dry_run:
             from ableton.client import AbletonClient
@@ -246,7 +267,7 @@ def main(argv=None):
         return
 
     info = write_arrangement(args.style, args.key, args.bars, args.seed, args.out_dir, args.bpm,
-                             args.rules_only, args.scale, args.kit)
+                             args.rules_only, args.scale, args.kit, profile=profile)
     print(f"wrote {info['script']} and {', '.join(info['files'].values())} (sections: {', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

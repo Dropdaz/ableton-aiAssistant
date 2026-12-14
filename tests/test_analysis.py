@@ -124,7 +124,9 @@ def test_read_als(tmp_path):
     clip = bass["clips"][0]
     assert clip["slot"] == 0 and clip["length"] == 4 and clip["name"] == "riff"
     assert [(x["pitch"], x["start"], x["mute"]) for x in clip["notes"]] == [(33, 0, False), (36, 1, False), (33, 2, True)]
-    assert bass["automation"] == [{"target": "Wavetable: FilterCutoff", "points": 2, "range": [0.1, 0.9]}]
+    auto = bass["automation"][0]
+    assert (auto["target"], auto["points"], auto["range"]) == ("Wavetable: FilterCutoff", 2, [0.1, 0.9])
+    assert [v for _, v in auto["events"]] == [0.1, 0.9]
     report = analyze_set(s)
     assert report["tracks"][0]["automation"] == ["Wavetable: FilterCutoff (2 pts)"]
     assert "Bass" in format_report(report)

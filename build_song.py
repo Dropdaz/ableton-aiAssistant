@@ -83,10 +83,10 @@ def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=N
     }, bpm
 
 
-def song_script(style, key, bpm, files: dict, energy, seed, kit="") -> list:
+def song_script(style, key, bpm, files: dict, energy, seed, kit="", profile=None) -> list:
     """Session-language statements for the whole song. files: section -> part -> file name."""
     total_bars = sum(b for _, b in SECTIONS)
-    lanes = automation_for(style, energy, seed)
+    lanes = automation_for(style, energy, seed, profile)
     # whole-song fades for the pad replace the per-arrangement one
     lanes["pad"] = [ln for ln in lanes["pad"] if ln[:2] != ("mixer", "volume")]
     lanes["pad"].append(("mixer", "volume", volume_fade(total_bars, fade_in_bars=8, fade_out_bars=8, level=0.75)))
@@ -137,7 +137,7 @@ def render_full(song: dict, bpm: float) -> Score:
 
 
 def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
-               models=None, log=print) -> dict:
+               models=None, log=print, profile=None) -> dict:
     song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log)
     scale = scale or STYLE_SCALE[style]
     out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
@@ -153,7 +153,7 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
         offset += bars * BEATS_PER_BAR
     render_full(song, bpm).dump_midi(out / "full_song.mid")
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
-    ops = song_script(style, key, bpm, files, energy, seed, kit)
+    ops = song_script(style, key, bpm, files, energy, seed, kit, profile)
     script = out / "song.txt"
     header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}\n"
     script.write_text(header + L.to_text(ops), encoding="utf-8")
@@ -170,11 +170,18 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rules-only", action="store_true", help="no model (seconds instead of ~8 minutes)")
     ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
+    ap.add_argument("--profile", type=Path, default=None,
+                    help="automation habits learned from your sets (python -m automation.learn your.als ...)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
     ap.add_argument("--ableton-dry-run", action="store_true")
     args = ap.parse_args(argv)
-    info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale, args.kit)
+    profile = None
+    if args.profile:
+        from automation.learn import load
+        profile = load(args.profile)
+    info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale, args.kit,
+                      profile=profile)
     print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

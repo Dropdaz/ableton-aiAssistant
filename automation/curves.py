@@ -158,9 +158,9 @@ STYLE_MOTION = {
 }
 
 
-def filter_lane(energy, style: str, seed: int, base: float = 0.45, resolution: float = 0.5):
+def filter_lane(energy, style: str, seed: int, base: float = 0.45, resolution: float = 0.5, motion=None):
     """Filter cutoff: opens across each phrase, closes in breakdowns, organic wobble on top."""
-    m = STYLE_MOTION.get(style, STYLE_MOTION["hypnotic"])
+    m = motion or STYLE_MOTION.get(style, STYLE_MOTION["hypnotic"])
     bars = len(energy)
     wobble = organic(0.0, m["depth"], seed, m["slowness"])
     phrase_beats = 8 * BEATS_PER_BAR
@@ -176,9 +176,9 @@ def filter_lane(energy, style: str, seed: int, base: float = 0.45, resolution: f
     return simplify(sample(fn, bars * BEATS_PER_BAR, resolution), 0.012)
 
 
-def space_lane(energy, style: str, seed: int, base: float = 0.25, resolution: float = 0.5):
+def space_lane(energy, style: str, seed: int, base: float = 0.25, resolution: float = 0.5, motion=None):
     """Reverb / send amount: more space when energy drops, a swell into each drop."""
-    m = STYLE_MOTION.get(style, STYLE_MOTION["hypnotic"])
+    m = motion or STYLE_MOTION.get(style, STYLE_MOTION["hypnotic"])
     bars = len(energy)
     drift = organic(0.0, m["depth"] * 0.6, seed + 1, m["slowness"] * 1.5)
 

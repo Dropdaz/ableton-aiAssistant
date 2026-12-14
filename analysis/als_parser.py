@@ -144,7 +144,9 @@ def _track(t, kind: str, index: int, targets: dict) -> dict:
         real = [e for e in events if float(e.get("Time", 0)) > -1e6]
         values = [float(e.get("Value")) for e in real if e.get("Value") not in (None, "true", "false")]
         automation.append({"target": targets.get(pid, f"id {pid}"), "points": len(real),
-                           "range": [min(values), max(values)] if values else None})
+                           "range": [min(values), max(values)] if values else None,
+                           "events": [(round(float(e.get("Time")), 4), float(e.get("Value"))) for e in real
+                                      if e.get("Value") not in (None, "true", "false")]})
     return {
         "index": index,
         "name": _val(t, "Name/EffectiveName", ""),
