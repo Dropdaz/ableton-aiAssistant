@@ -30,6 +30,7 @@ class AbletonClient:
         self._buf = b""
         self._ids = itertools.count(1)
         self._fake_tracks = 0
+        self._fake_devices = {}
 
     def __enter__(self):
         if not self.dry_run:
@@ -71,6 +72,13 @@ class AbletonClient:
             return {"track_index": params["track_index"], "clip_index": params.get("clip_index") or 0}
         if command == "add_notes":
             return {"added": len(params["notes"])}
+        if command == "load_device":
+            self._fake_devices[params["track_index"]] = self._fake_devices.get(params["track_index"], -1) + 1
+            return {"loaded": params["name"], "device_index": self._fake_devices[params["track_index"]]}
+        if command == "add_automation":
+            return {"parameter": params["parameter"], "steps": 0}
+        if command == "get_session":
+            return {"tempo": 120.0, "is_playing": False, "signature": [4, 4], "tracks": []}
         return {}
 
 

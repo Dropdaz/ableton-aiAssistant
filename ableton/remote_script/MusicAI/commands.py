@@ -7,14 +7,34 @@ Live. Every function runs on Live's main thread (see MusicAI.py).
 Safety rules (PROJECT_SPEC.md section 7):
 - never delete or overwrite: clips are only created in EMPTY slots,
   tracks are only added;
-- validate every index and value and raise CommandError with a clear message.
+- validate every index and value and raise CommandError with a clear message;
+- devices, parameters and automation are only changed on tracks this script
+  created during the current Live session (CREATED_TRACKS), unless the caller
+  passes force=True. Deleting is only allowed on those tracks.
 """
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
 
 class CommandError(Exception):
     pass
+
+
+# Tracks created through create_midi_track since Live started. Live's API
+# objects compare equal when they wrap the same track.
+CREATED_TRACKS = []
+
+
+def _is_created(track):
+    return any(track == t for t in CREATED_TRACKS)
+
+
+def _own_track(song, index, force=False):
+    track = _track(song, index)
+    if not force and not _is_created(track):
+        raise CommandError("track %d was not created by MusicAI in this session: refusing to change it "
+                           "(pass force=true to allow)" % index)
+    return track
 
 
 def _track(song, index):
@@ -75,6 +95,7 @@ def create_midi_track(song, name=None, index=-1, **_):
     song.create_midi_track(index)
     new_index = n if index == -1 else index
     track = list(song.tracks)[new_index]
+    CREATED_TRACKS.append(track)
     if name:
         track.name = str(name)[:100]
     return {"track_index": new_index, "name": track.name}
@@ -292,13 +313,201 @@ def load_drum_kit(song, track_index, name_contains="", **_):
     raise CommandError("no drum kit matching %r found in the browser" % name_contains)
 
 
+DEVICE_CATEGORIES = ("instruments", "audio_effects", "midi_effects", "drums", "max_for_live")
+
+
+def _find_browser_item(browser, name, categories):
+    """Breadth-first search for a loadable device (or preset) called `name`."""
+    wanted = str(name).strip().lower()
+    for cat in categories:
+        fallback = None
+        root = getattr(browser, cat, None)
+        if root is None:
+            continue
+        stack, visited = [root], 0
+        while stack and visited < 5000:
+            item = stack.pop(0)
+            visited += 1
+            item_name = item.name.lower()
+            for ext in (".adv", ".adg", ".amxd"):
+                if item_name.endswith(ext):
+                    item_name = item_name[:-len(ext)]
+            if item.is_loadable and item_name == wanted:
+                if getattr(item, "is_device", False):
+                    return item, cat
+                fallback = fallback or item
+            if item.is_folder or getattr(item, "is_device", False):
+                stack.extend(item.children)
+        if fallback is not None:
+            return fallback, cat
+    return None, None
+
+
+def load_device(song, track_index, name, category=None, force=False, **_):
+    """Load a native device (e.g. "Wavetable", "Auto Filter") or preset at the end of a track.
+
+    An instrument is refused if the track already has one (loading would
+    replace it). Effects are appended after the last device.
+    """
+    import Live
+    track = _own_track(song, track_index, force)
+    cats = (category,) if category else DEVICE_CATEGORIES
+    if category and category not in DEVICE_CATEGORIES:
+        raise CommandError("category must be one of %s" % ", ".join(DEVICE_CATEGORIES))
+    browser = Live.Application.get_application().browser
+    item, found_in = _find_browser_item(browser, name, cats)
+    if item is None:
+        raise CommandError("no device or preset called %r found in the browser" % name)
+    before = list(track.devices)
+    has_instrument = any(d.type == Live.Device.DeviceType.instrument for d in before)
+    if has_instrument and found_in in ("instruments", "drums"):
+        raise CommandError("track %d already has an instrument" % track_index)
+    song.view.selected_track = track
+    if before:
+        song.view.select_device(before[-1])
+    browser.load_item(item)
+    after = list(track.devices)
+    new = [i for i, d in enumerate(after) if not any(d == b for b in before)]
+    return {"loaded": item.name, "category": found_in, "device_index": new[0] if new else None,
+            "devices": len(after)}
+
+
+def _parameter(device, parameter):
+    params = list(device.parameters)
+    if isinstance(parameter, int):
+        if not 0 <= parameter < len(params):
+            raise CommandError("parameter index %r out of range (0..%d)" % (parameter, len(params) - 1))
+        return params[parameter]
+    wanted = str(parameter).strip().lower()
+    for p in params:
+        if p.name.lower() == wanted or str(getattr(p, "original_name", "")).lower() == wanted:
+            return p
+    raise CommandError("device %r has no parameter %r" % (device.name, parameter))
+
+
+MIXER_PARAMETERS = ("volume", "pan", "send a", "send b", "send c", "send d")
+
+
+def _target_parameter(track, device_index, parameter):
+    """A device parameter, or a mixer one when device_index == "mixer"."""
+    if device_index == "mixer":
+        mixer = track.mixer_device
+        key = str(parameter).strip().lower()
+        if key == "volume":
+            return mixer.volume
+        if key in ("pan", "panning"):
+            return mixer.panning
+        if key.startswith("send "):
+            sends = list(mixer.sends)
+            i = ord(key[-1]) - ord("a")
+            if 0 <= i < len(sends):
+                return sends[i]
+        raise CommandError("mixer parameter must be one of %s" % ", ".join(MIXER_PARAMETERS))
+    devices = list(track.devices)
+    if not isinstance(device_index, int) or not 0 <= device_index < len(devices):
+        raise CommandError("device_index %r out of range (0..%d)" % (device_index, len(devices) - 1))
+    return _parameter(devices[device_index], parameter)
+
+
+def _to_value(p, value, normalized):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise CommandError("value %r is not a number" % (value,))
+    if normalized:
+        if not 0.0 <= v <= 1.0:
+            raise CommandError("normalized value %r must be between 0 and 1" % v)
+        v = p.min + v * (p.max - p.min)
+    if not p.min <= v <= p.max:
+        raise CommandError("value %r out of range for %r (%g..%g)" % (v, p.name, p.min, p.max))
+    if p.is_quantized:
+        v = float(round(v))
+    return v
+
+
+def set_device_parameter(song, track_index, device_index, parameter, value, normalized=False, force=False, **_):
+    """Set one parameter (by index or name) of a device, or of the mixer ("mixer")."""
+    track = _own_track(song, track_index, force)
+    p = _target_parameter(track, device_index, parameter)
+    if not getattr(p, "is_enabled", True):
+        raise CommandError("parameter %r is disabled (e.g. controlled by a macro)" % p.name)
+    p.value = _to_value(p, value, normalized)
+    return {"parameter": p.name, "value": p.value}
+
+
+def add_automation(song, track_index, clip_index, device_index, parameter, points, normalized=True,
+                   step=0.25, force=False, **_):
+    """Write an automation envelope into a session clip.
+
+    points: [[beat, value], ...] in clip time, linear in between. The envelope
+    is drawn as steps of `step` beats (Live's API has no ramp primitive).
+    """
+    track = _own_track(song, track_index, force)
+    clip = _midi_clip(song, track_index, clip_index)
+    p = _target_parameter(track, device_index, parameter)
+    if not isinstance(points, list) or len(points) < 1:
+        raise CommandError("points must be a non-empty list of [beat, value]")
+    try:
+        pts = sorted((float(t), _to_value(p, v, normalized)) for t, v in points)
+    except (TypeError, ValueError):
+        raise CommandError("points must be [beat, value] pairs")
+    if not isinstance(step, (int, float)) or not 1.0 / 64 <= step <= 16:
+        raise CommandError("step must be between 1/64 and 16 beats")
+    end = float(clip.length)
+    if pts[0][0] < 0 or pts[-1][0] > end + 1e-6:
+        raise CommandError("automation points must lie inside the clip (0..%g beats)" % end)
+    env = clip.automation_envelope(p)
+    if env is None:
+        env = clip.create_automation_envelope(p)
+    if env is None:
+        raise CommandError("Live refused to create an envelope for %r" % p.name)
+    written, t = 0, pts[0][0]
+    if len(pts) == 1:
+        env.insert_step(0.0, end, pts[0][1])
+        return {"parameter": p.name, "steps": 1}
+    while t < pts[-1][0] - 1e-9:
+        mid = t + step / 2.0
+        for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+            if t0 <= mid <= t1:
+                v = v0 if t1 == t0 else v0 + (v1 - v0) * (mid - t0) / (t1 - t0)
+                break
+        else:
+            v = pts[-1][1]
+        if p.is_quantized:
+            v = float(round(v))
+        env.insert_step(t, min(step, pts[-1][0] - t), v)
+        written += 1
+        t += step
+    return {"parameter": p.name, "steps": written}
+
+
+def delete_device(song, track_index, device_index, **_):
+    """Remove a device, only on a track MusicAI created in this session."""
+    track = _own_track(song, track_index)
+    devices = list(track.devices)
+    if not isinstance(device_index, int) or not 0 <= device_index < len(devices):
+        raise CommandError("device_index %r out of range" % (device_index,))
+    track.delete_device(device_index)
+    return {"deleted": device_index}
+
+
+def delete_track(song, track_index, **_):
+    """Remove a track, only one MusicAI created in this session."""
+    track = _own_track(song, track_index)
+    song.delete_track(track_index)
+    CREATED_TRACKS[:] = [t for t in CREATED_TRACKS if not t == track]
+    return {"deleted": track_index}
+
+
 COMMANDS = {f.__name__: f for f in (ping, get_session, set_tempo, create_midi_track, first_empty_slot,
                                     create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit,
                                     get_arrangement_clip_notes, get_track_details, get_device_parameters,
-                                    get_selection)}
+                                    get_selection, load_device, set_device_parameter, add_automation,
+                                    delete_device, delete_track)}
 
 # Commands that change the set (the rest only read it).
-WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit"}
+WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit",
+                  "load_device", "set_device_parameter", "add_automation", "delete_device", "delete_track"}
 
 
 def execute(song, request):
