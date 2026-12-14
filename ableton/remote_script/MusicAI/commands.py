@@ -313,7 +313,9 @@ def load_drum_kit(song, track_index, name_contains="", **_):
     while stack and visited < 2000:
         item = stack.pop(0)
         visited += 1
-        is_kit = ".adg" in item.name.lower() or ".adg" in str(getattr(item, "uri", "")).lower()
+        # a kit preset, not the empty "Drum Rack" device listed next to the kits
+        is_kit = (".adg" in item.name.lower() or ".adg" in str(getattr(item, "uri", "")).lower()
+                  or not getattr(item, "is_device", False))
         if item.is_loadable and is_kit and wanted in item.name.lower():
             song.view.selected_track = track
             browser.load_item(item)
@@ -349,16 +351,31 @@ def _search(root, wanted, limit=20000):
     return fallback
 
 
+def _top_level(root, wanted):
+    """A loadable item called `wanted` directly under `root` (where Live lists its devices)."""
+    for item in root.children:
+        if item.is_loadable and _strip_ext(item.name) == wanted:
+            return item
+    return None
+
+
 def _find_browser_item(browser, name, categories):
     """A device ("Wavetable"), a preset ("Dub Techno Bass") or a preset of a device
-    ("Drift/Dub Techno Bass", faster and unambiguous). Returns (item, category)."""
+    ("Drift/Dub Techno Bass", faster and unambiguous). Returns (item, category).
+
+    Every category's top level is checked before any deep search: browsing all
+    the instrument presets to find "Auto Filter" would take longer than a reply may.
+    """
     text = str(name).strip()
     device, preset = (text.split("/", 1) + [None])[:2] if "/" in text else (text, None)
-    for cat in categories:
-        root = getattr(browser, cat, None)
-        if root is None:
-            continue
-        item = _search(root, device.strip().lower())
+    roots = [(cat, getattr(browser, cat, None)) for cat in categories]
+    roots = [(cat, root) for cat, root in roots if root is not None]
+    wanted = device.strip().lower()
+    found = [(cat, _top_level(root, wanted)) for cat, root in roots]
+    found = [(cat, item) for cat, item in found if item is not None]
+    if not found:
+        found = [(cat, _search(root, wanted)) for cat, root in roots]
+    for cat, item in found:
         if item is None:
             continue
         if preset is None:

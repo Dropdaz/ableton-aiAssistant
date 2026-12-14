@@ -24,7 +24,7 @@ class LiveError(RuntimeError):
 
 
 class AbletonClient:
-    def __init__(self, host: str = HOST, port: int = PORT, timeout: float = 15.0, dry_run: bool = False):
+    def __init__(self, host: str = HOST, port: int = PORT, timeout: float = 40.0, dry_run: bool = False):
         self.host, self.port, self.timeout, self.dry_run = host, port, timeout, dry_run
         self._sock = None
         self._buf = b""

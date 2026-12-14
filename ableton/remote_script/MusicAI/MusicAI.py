@@ -21,7 +21,7 @@ from . import commands
 
 HOST = "127.0.0.1"   # loopback only: nothing outside this computer can connect
 PORT = 9878
-REPLY_TIMEOUT = 10.0
+REPLY_TIMEOUT = 30.0     # browser searches (load_device) can take a few seconds
 
 
 class MusicAI(ControlSurface):
