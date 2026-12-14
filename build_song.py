@@ -116,6 +116,26 @@ def song_script(style, key, bpm, files: dict, energy, seed, kit="") -> list:
     return ops
 
 
+def render_full(song: dict, bpm: float) -> Score:
+    """All sections one after another in a single multi-track MIDI file (to listen without Live)."""
+    tracks = {"drums": Track("Drums", 0, True), "bass": Track("Bass", 38, False), "pad": Track("Pad", 89, False)}
+    offset = 0
+    for name, bars in SECTIONS:
+        for part, score in song[name].items():
+            scale = TPQ / score.ticks_per_quarter
+            for t in score.tracks:
+                for n in t.notes:
+                    tracks[part].notes.append(Note(offset + round(n.time * scale), max(1, round(n.duration * scale)),
+                                                   n.pitch, n.velocity))
+        offset += bars * 4 * TPQ
+    out = Score(TPQ)
+    out.tempos.append(Tempo(0, float(bpm)))
+    for t in tracks.values():
+        t.notes.sort(key=lambda n: (n.time, n.pitch))
+        out.tracks.append(t)
+    return out
+
+
 def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
                models=None, log=print) -> dict:
     song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log)
@@ -131,6 +151,7 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
             files[name][part] = path.name
         all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
         offset += bars * BEATS_PER_BAR
+    render_full(song, bpm).dump_midi(out / "full_song.mid")
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
     ops = song_script(style, key, bpm, files, energy, seed, kit)
     script = out / "song.txt"

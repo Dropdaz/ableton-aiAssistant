@@ -18,6 +18,9 @@ def test_song_goes_to_new_scenes(tmp_path, song):  # noqa: F811
     info = write_song("hard_groove", "A", 1, tmp_path, rules_only=True, log=lambda *_: None)
     assert info["bars"] == sum(b for _, b in SECTIONS)
     script = Path(info["script"])
+    from symusic import Score
+    full = Score(str(script.parent / "full_song.mid"))
+    assert full.tracks[0].end() > (info["bars"] - 1) * 4 * full.ticks_per_quarter
     ops = L.parse(script.read_text(encoding="utf-8"))
     assert sum(isinstance(o, L.SceneOp) for o in ops) == len(SECTIONS)
     user_rows = len(song.scenes)
