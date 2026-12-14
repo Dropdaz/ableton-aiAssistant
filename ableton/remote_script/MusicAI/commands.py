@@ -13,7 +13,7 @@ Safety rules (PROJECT_SPEC.md section 7):
   passes force=True. Deleting is only allowed on those tracks.
 """
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 
 
 class CommandError(Exception):
@@ -124,6 +124,16 @@ def create_clip(song, track_index, length_beats, clip_index=None, name=None, **_
     if name:
         slot.clip.name = str(name)[:100]
     return {"track_index": track_index, "clip_index": clip_index}
+
+
+def create_scene(song, name=None, **_):
+    """Append an empty scene at the end of the set (existing scenes are untouched)."""
+    n = len(list(song.scenes))
+    song.create_scene(-1)
+    scene = list(song.scenes)[n]
+    if name:
+        scene.name = str(name)[:100]
+    return {"scene_index": n}
 
 
 def _validate_notes(notes):
@@ -520,11 +530,12 @@ COMMANDS = {f.__name__: f for f in (ping, get_session, set_tempo, create_midi_tr
                                     create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit,
                                     get_arrangement_clip_notes, get_track_details, get_device_parameters,
                                     get_selection, load_device, set_device_parameter, add_automation,
-                                    delete_device, delete_track)}
+                                    delete_device, delete_track, create_scene)}
 
 # Commands that change the set (the rest only read it).
 WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit",
-                  "load_device", "set_device_parameter", "add_automation", "delete_device", "delete_track"}
+                  "load_device", "set_device_parameter", "add_automation", "delete_device", "delete_track",
+                  "create_scene"}
 
 
 def execute(song, request):

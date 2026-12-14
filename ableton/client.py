@@ -69,7 +69,8 @@ class AbletonClient:
             self._fake_tracks += 1
             return {"track_index": 99 + self._fake_tracks, "name": params.get("name")}
         if command == "create_clip":
-            return {"track_index": params["track_index"], "clip_index": params.get("clip_index") or 0}
+            idx = params.get("clip_index")
+            return {"track_index": params["track_index"], "clip_index": 0 if idx is None else idx}
         if command == "add_notes":
             return {"added": len(params["notes"])}
         if command == "load_device":
@@ -77,6 +78,9 @@ class AbletonClient:
             return {"loaded": params["name"], "device_index": self._fake_devices[params["track_index"]]}
         if command == "add_automation":
             return {"parameter": params["parameter"], "steps": 0}
+        if command == "create_scene":
+            self._fake_scenes = getattr(self, "_fake_scenes", 7) + 1
+            return {"scene_index": self._fake_scenes}
         if command == "get_session":
             return {"tempo": 120.0, "is_playing": False, "signature": [4, 4], "tracks": []}
         return {}

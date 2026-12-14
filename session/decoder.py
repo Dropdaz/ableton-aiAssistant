@@ -40,6 +40,7 @@ class Decoder:
         self.live, self.base_dir, self.log, self.strict = live, base_dir or Path.cwd(), log, strict
         self.warnings = []
         self.tracks: dict[str, _Track] = {}
+        self.scenes: dict[str, int] = {}
         self.dry = getattr(live, "dry_run", False)
 
     # ------------------------------------------------------------ helpers
@@ -120,6 +121,9 @@ class Decoder:
         if isinstance(op, L.Tempo):
             live.call("set_tempo", bpm=op.bpm)
             return
+        if isinstance(op, L.SceneOp):
+            self.scenes[op.handle] = live.call("create_scene", name=op.name or op.handle)["scene_index"]
+            return
         if isinstance(op, L.TrackOp):
             r = live.call("create_midi_track", name=op.name or op.handle)
             self.tracks[op.handle] = _Track(r["track_index"])
@@ -150,7 +154,8 @@ class Decoder:
         elif isinstance(op, L.ClipOp):
             if t.pending:
                 self._flush(t)
-            r = live.call("create_clip", track_index=t.index, length_beats=op.length, name=op.name)
+            r = live.call("create_clip", track_index=t.index, length_beats=op.length, name=op.name,
+                          clip_index=self.scenes[op.scene] if op.scene else None)
             t.clip = r["clip_index"]
         elif isinstance(op, L.NoteOp):
             self._need_clip(t, op.handle, "NOTE")

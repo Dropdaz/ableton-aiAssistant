@@ -1,0 +1,169 @@
+"""Build a whole techno track as scenes: intro, groove A, breakdown, groove B, outro.
+
+Each section is a row of NEW scenes appended at the end of the set (your
+scenes and clips are untouched), with one clip per part (drums, bass, pad),
+so the track can be played scene by scene or recorded into the Arrangement.
+
+  intro      kick + hats of groove A, the pad fading in
+  groove A   drums (fine-tuned model, structure mode), bass (model), pad
+  breakdown  hats and percussion only, the pad in front, no bass
+  groove B   a second take of drums and bass (another seed), pad
+  outro      kick + hats of groove B, the pad fading out
+
+Automation is computed over the whole track from the drums' energy and then
+cut per clip, so the filter opens across phrases, closes in the breakdown,
+and the reverb swells into the return of the kick.
+
+Usage:
+    python build_song.py --style hypnotic --key F
+    python build_song.py --style industrial --key E --rules-only --ableton
+    python build_song.py --style hard_groove --key A --ableton --kit 909
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "data"))
+
+from symusic import Note, Score, Tempo, Track  # noqa: E402
+
+from arrange import CHAINS, KITS, automation_for, make_parts, score_notes  # noqa: E402
+from automation.curves import BEATS_PER_BAR, energy_per_bar, volume_fade  # noqa: E402
+from session import language as L  # noqa: E402
+from techno_bass import STYLE_SCALE  # noqa: E402
+from techno_pad import pad  # noqa: E402
+
+SECTIONS = [("intro", 16), ("groove A", 32), ("breakdown", 16), ("groove B", 32), ("outro", 16)]
+KICK_AND_HATS = {35, 36, 42, 44, 46}
+NO_KICK_SNARE = lambda p: p not in {35, 36, 38, 39, 40}  # noqa: E731
+TPQ = 480
+
+
+def _filtered(score: Score, keep, start_bar: int, bars: int, bpm: float) -> Score:
+    """Bars [start_bar, start_bar + bars) of a drum score, only the pitches `keep` accepts."""
+    keep_fn = keep if callable(keep) else (lambda p: p in keep)
+    lo, hi = start_bar * 4 * TPQ, (start_bar + bars) * 4 * TPQ
+    tr = Track("Drums", 0, True)
+    for t in score.tracks:
+        for n in t.notes:
+            if lo <= n.time < hi and keep_fn(n.pitch):
+                tr.notes.append(Note(n.time - lo, n.duration, n.pitch, n.velocity))
+    out = Score(TPQ)
+    out.tempos.append(Tempo(0, float(bpm)))
+    out.tracks.append(tr)
+    return out
+
+
+def slice_points(points, t0: float, t1: float):
+    """The part of a curve between t0 and t1, shifted to start at 0, with interpolated ends."""
+    def value_at(t):
+        if t <= points[0][0]:
+            return points[0][1]
+        for (a, va), (b, vb) in zip(points, points[1:]):
+            if a <= t <= b:
+                return va if b == a else va + (vb - va) * (t - a) / (b - a)
+        return points[-1][1]
+    inner = [(t - t0, v) for t, v in points if t0 < t < t1]
+    return [(0.0, value_at(t0))] + inner + [(t1 - t0, value_at(t1))]
+
+
+def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=None, log=print):
+    """section -> part -> Score, and the tempo."""
+    a, bpm = make_parts(style, key, 32, seed, bpm, rules_only, log, scale, models)
+    b, _ = make_parts(style, key, 32, seed + 1, bpm, rules_only, log, scale, models)
+    pads = {name: pad(style, key, bars, bpm, seed + i, scale) for i, (name, bars) in enumerate(SECTIONS)}
+    return {
+        "intro": {"drums": _filtered(a["drums"], KICK_AND_HATS, 0, 16, bpm), "pad": pads["intro"]},
+        "groove A": {"drums": a["drums"], "bass": a["bass"], "pad": pads["groove A"]},
+        "breakdown": {"drums": _filtered(a["drums"], NO_KICK_SNARE, 16, 16, bpm), "pad": pads["breakdown"]},
+        "groove B": {"drums": b["drums"], "bass": b["bass"], "pad": pads["groove B"]},
+        "outro": {"drums": _filtered(b["drums"], KICK_AND_HATS, 16, 16, bpm), "pad": pads["outro"]},
+    }, bpm
+
+
+def song_script(style, key, bpm, files: dict, energy, seed, kit="") -> list:
+    """Session-language statements for the whole song. files: section -> part -> file name."""
+    total_bars = sum(b for _, b in SECTIONS)
+    lanes = automation_for(style, energy, seed)
+    # whole-song fades for the pad replace the per-arrangement one
+    lanes["pad"] = [ln for ln in lanes["pad"] if ln[:2] != ("mixer", "volume")]
+    lanes["pad"].append(("mixer", "volume", volume_fade(total_bars, fade_in_bars=8, fade_out_bars=8, level=0.75)))
+    ops = [L.Tempo(bpm)]
+    scene_handles = {}
+    for i, (name, _) in enumerate(SECTIONS):
+        handle = f"s{i}"
+        scene_handles[name] = handle
+        ops.append(L.SceneOp(handle, f"AI {name}"))
+    for part in ("drums", "bass", "pad"):
+        ops.append(L.TrackOp(part, f"AI {part} ({style}, {key})"))
+        if part == "drums":
+            ops.append(L.KitOp(part, kit or KITS.get(style, "")))
+        else:
+            ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
+        start = 0
+        for name, bars in SECTIONS:
+            if part in files[name]:
+                length = float(bars * BEATS_PER_BAR)
+                ops.append(L.ClipOp(part, length, f"{name} {part}", scene_handles[name]))
+                ops.append(L.NotesFileOp(part, files[name][part]))
+                t0 = start * BEATS_PER_BAR
+                for device, control, points in lanes[part]:
+                    cut = slice_points(points, t0, t0 + length)
+                    ops.append(L.AutomateOp(part, device, control, [(round(t, 3), round(v, 4)) for t, v in cut]))
+            start += bars
+    return ops
+
+
+def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
+               models=None, log=print) -> dict:
+    song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log)
+    scale = scale or STYLE_SCALE[style]
+    out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
+    out.mkdir(parents=True, exist_ok=True)
+    files, all_drums, offset = {}, [], 0.0
+    for name, bars in SECTIONS:
+        files[name] = {}
+        for part, score in song[name].items():
+            path = out / f"{name.replace(' ', '_')}_{part}.mid"
+            score.dump_midi(path)
+            files[name][part] = path.name
+        all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
+        offset += bars * BEATS_PER_BAR
+    energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
+    ops = song_script(style, key, bpm, files, energy, seed, kit)
+    script = out / "song.txt"
+    header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}\n"
+    script.write_text(header + L.to_text(ops), encoding="utf-8")
+    return {"dir": str(out), "script": str(script), "bpm": bpm, "scale": scale,
+            "sections": [n for n, _ in SECTIONS], "bars": sum(b for _, b in SECTIONS)}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--style", choices=list(STYLE_SCALE), default="hypnotic")
+    ap.add_argument("--key", default="F")
+    ap.add_argument("--scale", choices=["minor", "dorian", "phrygian"], default=None)
+    ap.add_argument("--bpm", type=int, default=None)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rules-only", action="store_true", help="no model (seconds instead of ~8 minutes)")
+    ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
+    ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
+    ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
+    ap.add_argument("--ableton-dry-run", action="store_true")
+    args = ap.parse_args(argv)
+    info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale, args.kit)
+    print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
+    if args.ableton or args.ableton_dry_run:
+        from ableton.client import AbletonClient
+        from arrange import send_arrangement
+        with AbletonClient(dry_run=args.ableton_dry_run) as live:
+            r = send_arrangement(live, Path(info["script"]))
+        print("Live:", ", ".join(f"{h} -> track {x['track_index']}" for h, x in r["tracks"].items()))
+        if r["warnings"]:
+            print(f"{len(r['warnings'])} warnings (run dump_devices.py to check parameter names)")
+
+
+if __name__ == "__main__":
+    main()

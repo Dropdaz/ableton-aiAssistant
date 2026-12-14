@@ -13,6 +13,8 @@ values are 0..1 over the parameter's range.
     SET bass "Auto Filter" cutoff=0.35 resonance=0.2
     SET bass mixer volume=0.7
     CLIP bass length=16 name="riff"           # new clip in the first empty slot
+    SCENE drop name="AI drop"                 # new scene at the end of the set
+    CLIP bass length=64 scene=drop            # a clip in that scene's row
     NOTE bass A1 start=0 dur=0.5 vel=100      # into the track's last clip; C3 = 60
     NOTES bass file=generated/bass.mid        # all notes of a MIDI file
     AUTOMATE bass "Auto Filter" cutoff 0:0.2 32:0.8 64:0.3
@@ -69,10 +71,17 @@ class SetOp:
 
 
 @dataclass
+class SceneOp:
+    handle: str
+    name: str | None = None
+
+
+@dataclass
 class ClipOp:
     handle: str
     length: float
     name: str | None = None
+    scene: str | None = None         # a SCENE handle: the clip goes to that scene's row
 
 
 @dataclass
@@ -145,7 +154,7 @@ def _num(v, line_no, what, lo=None, hi=None):
 
 
 def parse(text: str) -> list:
-    ops, handles = [], set()
+    ops, handles, scenes = [], set(), set()
     for line_no, raw in enumerate(text.splitlines(), 1):
         line = COMMENT.sub("", raw).strip()
         if not line:
@@ -183,12 +192,20 @@ def parse(text: str) -> list:
             need(3, "SET handle device control=value ...")
             values = {k: _num(v, line_no, k, 0, 1) for k, v in _kv(args[2:], line_no).items()}
             ops.append(SetOp(known(args[0]), args[1], values))
+        elif cmd == "SCENE":
+            need(1, "SCENE handle [name=...]")
+            scenes.add(args[0])
+            ops.append(SceneOp(args[0], _kv(args[1:], line_no).get("name")))
         elif cmd == "CLIP":
-            need(1, "CLIP handle length=beats [name=...]")
+            need(1, "CLIP handle length=beats [name=...] [scene=handle]")
             kv = _kv(args[1:], line_no)
             if "length" not in kv:
                 raise SessionSyntaxError(line_no, "CLIP needs length=beats")
-            ops.append(ClipOp(known(args[0]), _num(kv["length"], line_no, "length", 0.25, 4096), kv.get("name")))
+            scene = kv.get("scene")
+            if scene is not None and scene not in scenes:
+                raise SessionSyntaxError(line_no, f"unknown scene {scene!r} (declare it with SCENE first)")
+            ops.append(ClipOp(known(args[0]), _num(kv["length"], line_no, "length", 0.25, 4096), kv.get("name"),
+                              scene))
         elif cmd == "NOTE":
             need(2, "NOTE handle pitch start=beats dur=beats [vel=1..127]")
             try:
@@ -245,8 +262,11 @@ def to_text(ops) -> str:
         elif isinstance(op, SetOp):
             vals = " ".join(f"{k}={_f(round(v, 4))}" for k, v in op.values.items())
             lines.append(f"SET {op.handle} {_q(op.device)} {vals}")
+        elif isinstance(op, SceneOp):
+            lines.append(f"SCENE {op.handle}" + (f" name={_q(op.name)}" if op.name else ""))
         elif isinstance(op, ClipOp):
-            lines.append(f"CLIP {op.handle} length={_f(op.length)}" + (f" name={_q(op.name)}" if op.name else ""))
+            lines.append(f"CLIP {op.handle} length={_f(op.length)}" + (f" name={_q(op.name)}" if op.name else "")
+                         + (f" scene={op.scene}" if op.scene else ""))
         elif isinstance(op, NoteOp):
             lines.append(f"NOTE {op.handle} {pitch_name(op.pitch)} start={_f(op.start)} dur={_f(op.duration)} "
                          f"vel={_f(op.velocity)}")

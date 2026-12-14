@@ -92,13 +92,24 @@ class Song:
         self.tracks = [Track("user track")]
         self.tempo, self.is_playing, self.signature_numerator, self.signature_denominator = 120.0, False, 4, 4
         self.view = View()
-        self.scenes = ["scene 1"]
+        self.scenes = [Scene() for _ in range(4)]
 
     def create_midi_track(self, index):
-        self.tracks.insert(len(self.tracks) if index == -1 else index, Track("MIDI"))
+        t = Track("MIDI")
+        t.clip_slots = [Slot() for _ in self.scenes]
+        self.tracks.insert(len(self.tracks) if index == -1 else index, t)
 
     def delete_track(self, i):
         del self.tracks[i]
+
+    def create_scene(self, index):
+        self.scenes.append(Scene())
+        for t in self.tracks:
+            t.clip_slots.append(Slot())
+
+
+class Scene:
+    name = ""
 
 
 BROWSER_DEVICES = {
