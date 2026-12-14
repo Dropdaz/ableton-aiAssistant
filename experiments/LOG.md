@@ -126,6 +126,12 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — CPU speed of the model (negative result)
+- One decoding step of the 128M-parameter model takes ~33 ms on this CPU (about 30 tokens/s, 10 threads; 4 threads 27/s, 2 threads 23/s). The profile is 56% `addmm` at ~0.35 ms per 768x3072 product with batch 1, i.e. bound by reading the fp32 weights (~0.5 GB per token), plus 19% `cat` from the growing KV cache.
+- Dynamic int8 quantization (GPT-2 Conv1D converted to Linear) gave 35 tokens/s, only 17% faster, and changed the predictions a lot (KL 1.09 nats, top-1 agreement 52% on 50 positions), so it is not used. bf16 is far slower (no bf16 hardware path on this CPU). The practical speed-ups stay: rules-only mode for fast drafts, and the GPU (Colab) when available.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**
