@@ -1,5 +1,7 @@
 import json
 import threading
+import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -131,3 +133,20 @@ def test_song_endpoint_rules_only(live_server):
     code, body = post(url + "/song", {"style": "hypnotic", "key": "G", "rules_only": True, "seed": 1, "ableton": True})
     assert code == 200, body
     assert len(song.scenes) == rows + 5 and body["result"]["bars"] == 112
+
+
+def test_audio_preview_served_only_from_generated(live_server, tmp_path_factory):
+    url, _ = live_server
+    code, body = post(url + "/arrange", {"style": "industrial", "key": "E", "bars": 8, "rules_only": True, "seed": 2})
+    assert code == 200, body
+    preview = body["result"]["preview"]
+    with urllib.request.urlopen(url + "/audio?path=" + urllib.parse.quote(preview)) as r:
+        assert r.headers["Content-Type"] == "audio/wav" and r.read(4) == b"RIFF"
+    outside = tmp_path_factory.mktemp("elsewhere") / "x.wav"
+    outside.write_bytes(b"RIFF")
+    for bad in (str(outside), preview.replace(".wav", ".mid"), "../../README.md"):
+        try:
+            urllib.request.urlopen(url + "/audio?path=" + urllib.parse.quote(bad))
+            assert False, bad
+        except urllib.error.HTTPError as e:
+            assert e.code == 404

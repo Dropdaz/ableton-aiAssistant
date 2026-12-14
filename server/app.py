@@ -31,6 +31,7 @@ import math
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -412,8 +413,23 @@ def make_handler(gen: Generator):
                 self._send(200, {"ok": True, "model": gen.model_path, "styles": sorted(STYLES)})
             elif self.path == "/live":
                 self._guard(gen.live_overview)
+            elif self.path.startswith("/audio?path="):
+                self._audio(urllib.parse.unquote(self.path.split("=", 1)[1]))
             else:
                 self._send(404, {"ok": False, "error": "not found"})
+
+        def _audio(self, raw: str):
+            """A .wav preview, only from inside generated/ (or the server's output folder)."""
+            path = Path(raw).resolve()
+            roots = [(ROOT / "generated").resolve(), Path(gen.out_dir).resolve()]
+            if path.suffix != ".wav" or not path.is_file() or not any(path.is_relative_to(r) for r in roots):
+                return self._send(404, {"ok": False, "error": "not found"})
+            data = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
         def do_POST(self):
             if self.path not in ROUTES:

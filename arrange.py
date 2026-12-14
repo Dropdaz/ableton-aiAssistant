@@ -201,8 +201,10 @@ def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_on
     script = out / "session.txt"
     secs = sections(energy)
     script.write_text(script_header(style, key, scale, bpm, bars, seed, secs) + L.to_text(ops), encoding="utf-8")
+    from render_audio import render, write_wav
+    write_wav(render(list(parts.values())), out / "preview.wav")
     return {"dir": str(out), "script": str(script), "files": files, "bpm": bpm, "scale": scale,
-            "sections": [s["kind"] for s in secs]}
+            "sections": [s["kind"] for s in secs], "preview": str(out / "preview.wav")}
 
 
 HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, (\d+) bars, seed (\d+)")

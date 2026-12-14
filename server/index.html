@@ -143,6 +143,7 @@
   <button class="go" type="submit">Analyze</button>
 </form>
 
+<div id="player"></div>
 <pre id="out">Ready.</pre>
 <script>
   const $ = id => document.getElementById(id);
@@ -185,6 +186,13 @@
       const r = j.result;
       const text = r.text || (r.result && r.result.text);
       $("out").textContent = text ? text : JSON.stringify(r, null, 1);
+      const preview = r.preview || (r.result && r.result.preview);
+      $("player").innerHTML = "";
+      if (preview) {
+        const a = document.createElement("audio");
+        a.controls = true; a.src = "/audio?path=" + encodeURIComponent(preview);
+        $("player").append("Preview (simple built-in synth, not Live's sound): ", a);
+      }
     } catch (err) {
       $("out").textContent = "Error: " + err;
     } finally {

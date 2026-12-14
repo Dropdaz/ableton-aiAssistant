@@ -156,14 +156,18 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
             files[name][part] = path.name
         all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
         offset += bars * BEATS_PER_BAR
-    render_full(song, bpm).dump_midi(out / "full_song.mid")
+    full = render_full(song, bpm)
+    full.dump_midi(out / "full_song.mid")
+    from render_audio import render, write_wav
+    write_wav(render([full]), out / "full_song.wav")
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
     ops = song_script(style, key, bpm, files, energy, seed, kit, profile)
     script = out / "song.txt"
     header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}\n"
     script.write_text(header + L.to_text(ops), encoding="utf-8")
     return {"dir": str(out), "script": str(script), "bpm": bpm, "scale": scale,
-            "sections": [n for n, _ in SECTIONS], "bars": sum(b for _, b in SECTIONS)}
+            "sections": [n for n, _ in SECTIONS], "bars": sum(b for _, b in SECTIONS),
+            "preview": str(out / "full_song.wav")}
 
 
 SONG_HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, song of \d+ sections, seed (\d+)")
@@ -193,7 +197,10 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
             song[name]["drums"].dump_midi(folder / files[name]["drums"])
         all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
         offset += bars * BEATS_PER_BAR
-    render_full(song, bpm).dump_midi(folder / "full_song.mid")
+    full = render_full(song, bpm)
+    full.dump_midi(folder / "full_song.mid")
+    from render_audio import render, write_wav
+    write_wav(render([full]), folder / "full_song.wav")
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
     ops = song_script(style, key, bpm, files, energy, seed, kit, profile)
     header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}\n"

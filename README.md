@@ -218,6 +218,7 @@ python build_song.py --style hypnotic --key F --ableton  # whole song as new sce
 python musicai.py say "canción hipnótica en Fa menor"     # one entry point: any text prompt, straight into Live
 python musicai.py learn "My Song Project/My Song.als"   # learn your automation habits (read only)
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
+python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```

@@ -29,6 +29,7 @@ COMMANDS = {
     "arrange": ("arrange", "32-bar track: drums, bass, pad, devices and automation"),
     "song": ("build_song", "whole song as new scenes: intro, groove A, breakdown, groove B, outro"),
     "clip": ("continue_clip", "continue / vary / fill / infill a clip of the open set or a MIDI file"),
+    "render": ("render_audio", "quick WAV preview of MIDI files with a built-in synth (no Live needed)"),
     "analyze": ("analyze", "report of the open set, a .als file or a MIDI file"),
     "groove": ("analysis.groove", "groove template (timing + accents per 16th) from your drum clips"),
     "learn": ("automation.learn", "learn your automation habits from your .als sets (used automatically)"),
