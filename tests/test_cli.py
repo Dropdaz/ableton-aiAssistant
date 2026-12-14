@@ -30,3 +30,20 @@ def test_say_dispatches_to_the_server_prompt(capsys, tmp_path, monkeypatch):
     out = capsys.readouterr().out
     assert "-> arrange" in out and "done" in out
     assert seen["text"] == "industrial track in E" and seen["ableton"] is False
+
+
+def test_personalize(tmp_path, monkeypatch, capsys):
+    import analysis.als_parser as P
+    from test_harmony import chords_set
+    from test_groove import swung
+    live_set = chords_set()
+    live_set["tracks"].append({"name": "Drums", "drum_rack": True, "clips": [{"notes": swung(), "length": 16.0}]})
+    live_set["tracks"][0]["automation"] = [{"target": "Auto Filter: Cutoff", "points": 4, "range": [20.0, 135.0],
+                                            "events": [(0.0, 20.0), (8.0, 20.0), (12.0, 135.0), (16.0, 60.0)]}]
+    for t in live_set["tracks"][1:]:
+        t["automation"] = []
+    monkeypatch.setattr(P, "read_als", lambda p: live_set)
+    musicai.main(["personalize", "x.als", "--out-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert {p.name for p in tmp_path.iterdir()} == {"automation_profile.json", "harmony.json", "groove.json"}
+    assert "swing +0.300" in out

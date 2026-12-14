@@ -217,7 +217,8 @@ python analyze.py --live         # report of the open set (or --als "path\to\set
 python arrange.py --style industrial --key E --ableton   # 32-bar track with devices and automation
 python build_song.py --style hypnotic --key F --ableton  # whole song as new scenes (intro ... outro)
 python musicai.py say "canción hipnótica en Fa menor"     # one entry point: any text prompt, straight into Live
-python musicai.py learn "My Song Project/My Song.als"   # learn your automation habits (read only)
+python musicai.py personalize "My Song Project/My Song.als"   # learn your automation, chords and groove (read only)
+python musicai.py learn "My Song Project/My Song.als"   # only the automation habits
 python musicai.py harmony --als "My Song Project/My Song.als"   # your chord habits, for the pads
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
 python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed

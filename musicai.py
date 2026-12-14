@@ -8,6 +8,7 @@
     python musicai.py drums --style hard_groove --bars 16 --lock kick
     python musicai.py analyze --als "My Song Project/My Song.als"
     python musicai.py learn "My Song Project/My Song.als" other.als   # your automation habits
+    python musicai.py personalize "My Song Project/My Song.als"   # learn your habits (sets only read)
     python musicai.py serve                                     # web page at http://127.0.0.1:8765
 
 Every subcommand except `say` forwards its arguments to the script it names
@@ -43,9 +44,50 @@ COMMANDS = {
 
 
 def usage() -> str:
-    lines = [__doc__.strip(), "", "Commands:", f"  {'say':14} a text command or description (English or Spanish)"]
+    lines = [__doc__.strip(), "", "Commands:", f"  {'say':14} a text command or description (English or Spanish)",
+             f"  {'personalize':14} learn your automation, harmony and groove from your .als sets (read only)"]
     lines += [f"  {name:14} {desc}" for name, (_, desc) in COMMANDS.items()]
     return "\n".join(lines)
+
+
+def personalize(argv) -> None:
+    """Learn everything that can be learned from the author's sets, in one go (all read only)."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="musicai personalize",
+                                 description="Learn your automation, harmony and groove habits from your .als sets "
+                                             "(they are only read). The server and `say` use them automatically.")
+    ap.add_argument("sets", nargs="+", type=Path)
+    ap.add_argument("--out-dir", type=Path, default=ROOT / "generated")
+    args = ap.parse_args(argv)
+    from analysis.als_parser import read_als
+    from analysis import groove as G, harmony as H
+    from automation import learn as A
+    sets = [read_als(p) for p in args.sets]
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    profile = A.learn(sets)
+    (args.out_dir / "automation_profile.json").write_text(json.dumps(profile, indent=1), encoding="utf-8")
+    cats = ", ".join(f"{k} ({v['envelopes']})" for k, v in profile["categories"].items())
+    print(f"automation: {profile['envelopes']} envelopes -> automation_profile.json [{cats}]")
+
+    h = H.habits(sets)
+    if h:
+        (args.out_dir / "harmony.json").write_text(json.dumps(h, indent=1), encoding="utf-8")
+        print(f"harmony: {H.describe(h)} -> harmony.json")
+    else:
+        print("harmony: no chord clips found")
+
+    clips = [c for s in sets for c in G.drum_clips(s)]
+    g = G.merge([G.extract(c) for c in clips])
+    if g:
+        (args.out_dir / "groove.json").write_text(json.dumps(g, indent=1), encoding="utf-8")
+        print(f"groove: {G.describe(g)} -> groove.json (use it with --groove)")
+    elif clips:
+        share = sum(G.on_grid(c) * len(c) for c in clips) / sum(len(c) for c in clips)
+        print(f"groove: {len(clips)} drum clips but only {share:.0%} of their notes near a 16th "
+              "(played freely): no template")
+    else:
+        print("groove: no drum clips found")
 
 
 def say(argv) -> None:
@@ -88,6 +130,8 @@ def main(argv=None) -> None:
     cmd, rest = argv[0], argv[1:]
     if cmd == "say":
         return say(rest)
+    if cmd == "personalize":
+        return personalize(rest)
     if cmd not in COMMANDS:
         sys.exit(f"unknown command {cmd!r}\n\n{usage()}")
     module = importlib.import_module(COMMANDS[cmd][0])
