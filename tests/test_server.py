@@ -171,3 +171,12 @@ def test_page_script_has_no_raw_newlines_in_strings():
     for line in script.splitlines():
         code = re.sub(r"`[^`]*`|'[^']*'", "", line)            # template and single-quoted literals
         assert code.count('"') % 2 == 0, line
+
+
+def test_song_matches_the_open_set(live_server):
+    url, song = live_server
+    song.tempo = 64.0                                    # half time: doubled into the techno range
+    code, body = post(url + "/prompt", {"text": "hypnotic song that fits my set", "rules_only": True, "ableton": False})
+    assert code == 200, body
+    r = body["result"]["result"]
+    assert r["matched"]["bpm"] == 128 and r["bpm"] == 128

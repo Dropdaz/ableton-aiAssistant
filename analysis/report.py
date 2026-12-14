@@ -109,3 +109,48 @@ def format_report(report: dict) -> str:
         if t["automation"]:
             lines.append(f"       automation: {', '.join(t['automation'])}")
     return "\n".join(lines)
+
+
+def read_match(source: str) -> dict:
+    """match_settings() of the set open in Live ("live") or of a .als file (only read)."""
+    if str(source).lower() == "live":
+        from ableton.client import AbletonClient
+        from analysis.live_reader import read_live
+        with AbletonClient() as live:
+            return match_settings(read_live(live))
+    from analysis.als_parser import read_als
+    return match_settings(read_als(source))
+
+
+def apply_match(args, log=print) -> None:
+    """Fill key / scale / bpm of parsed CLI args from --match, unless given explicitly."""
+    if not getattr(args, "match", None):
+        if args.key is None:
+            args.key = "F"
+        return
+    m = read_match(args.match)
+    log(f"matching {args.match}: key {m['key']} {m['scale']} (confidence {m['confidence']}), {m['bpm']} BPM")
+    if args.key is None:
+        args.key = m["key"] or "F"
+        if args.scale is None and m["scale"]:
+            args.scale = m["scale"]
+    if args.bpm is None and m["bpm"]:
+        args.bpm = m["bpm"]
+
+
+def match_settings(live_set: dict) -> dict:
+    """Key, scale and tempo for new material that fits a set: the suggested (minor-family) key
+    and the set's tempo, rounded and kept in a techno range (half/double time when far off)."""
+    report = analyze_set(live_set)
+    out = {"bpm": None, "key": None, "scale": None, "confidence": None}
+    tempo = float(report.get("tempo") or 0)
+    if tempo > 0:
+        while tempo < 100:
+            tempo *= 2
+        while tempo > 175:
+            tempo /= 2
+        out["bpm"] = int(round(tempo))
+    if report.get("suggested_bass"):
+        out["key"], out["scale"] = report["suggested_bass"]["key"], report["suggested_bass"]["scale"]
+        out["confidence"] = report["key"]["confidence"]
+    return out

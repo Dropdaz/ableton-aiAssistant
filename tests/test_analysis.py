@@ -226,3 +226,19 @@ def test_read_live_and_report():
     roles = [t["main_clip"]["role"] for t in report["tracks"]]
     assert roles == ["drums", "bass"]
     assert report["key"]["tonic"] == "A"
+
+
+def test_match_settings_and_cli_args(monkeypatch):
+    import argparse
+    from analysis import report as R
+    live_set = {"source": "x", "tempo": 172.0, "tracks": [{"index": 0, "name": "Bass", "kind": "midi", "devices": [],
+                "nested_devices": [], "drum_rack": False, "audio_clips": 0, "automation": [],
+                "clips": [{"name": "b", "where": "session", "slot": 0, "length": 8.0, "notes": [
+                    {"pitch": p, "start": i * 0.5, "duration": 0.4, "velocity": 100, "mute": False}
+                    for i, p in enumerate([33, 33, 36, 40, 33, 31, 33, 28] * 2)]}]}]}
+    m = R.match_settings(live_set)
+    assert m["bpm"] == 172 and m["key"] == "A" and m["scale"] in ("minor", "dorian", "phrygian")
+    args = argparse.Namespace(match="x.als", key=None, scale=None, bpm=140)
+    monkeypatch.setattr(R, "read_match", lambda src: m)
+    R.apply_match(args, log=lambda *_: None)
+    assert (args.key, args.bpm) == ("A", 140)           # an explicit --bpm wins

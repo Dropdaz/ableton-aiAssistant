@@ -106,6 +106,27 @@ class Generator:
             return None
         return json.loads(self.HARMONY.read_text(encoding="utf-8"))
 
+    def _match(self, req: dict) -> dict:
+        """Fill key / scale / bpm from req["match"] ("live" or a .als path), unless given."""
+        src = req.get("match")
+        if not src:
+            return req
+        from analysis.report import match_settings, read_match
+        if str(src).lower() == "live":
+            from analysis.live_reader import read_live
+            with self.client(req) as live:
+                m = match_settings(read_live(live))
+        else:
+            m = read_match(src)
+        req = dict(req)
+        if not req.get("key") and m["key"]:
+            req["key"] = m["key"]
+            req.setdefault("scale", m["scale"])
+        if not req.get("bpm") and m["bpm"]:
+            req["bpm"] = m["bpm"]
+        req["matched"] = m
+        return req
+
     def bass_model(self):
         """The pretrained model plays bass (the drum fine-tune never saw any); loaded on first use."""
         if self._bass_model is None:
@@ -164,6 +185,7 @@ class Generator:
 
     # ------------------------------------------------------------ full track
     def arrange(self, req: dict) -> dict:
+        req = self._match(req)
         from arrange import send_arrangement, write_arrangement
         from techno_bass import parse_key
         style = req.get("style", "hypnotic")
@@ -187,11 +209,12 @@ class Generator:
                                      profile=self.profile(req), harmony=self.harmony(req))
         if req.get("ableton") or req.get("dry_run"):
             self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
-        info.update({"style": style, "key": key, "bars": bars, "seed": seed})
+        info.update({"style": style, "key": key, "bars": bars, "seed": seed, "matched": req.get("matched")})
         return info
 
     def song(self, req: dict) -> dict:
         """A whole track as new scenes (build_song.py)."""
+        req = self._match(req)
         from arrange import send_arrangement
         from build_song import write_song
         from techno_bass import parse_key
@@ -218,7 +241,7 @@ class Generator:
             from build_song import send_song
             self._to_live(req, info, lambda live: send_song(live, Path(info["script"]), bool(req.get("arrangement")),
                                                             log=lambda *_: None))
-        info.update({"style": style, "key": key, "seed": seed})
+        info.update({"style": style, "key": key, "seed": seed, "matched": req.get("matched")})
         return info
 
     # ------------------------------------------------------------ reading the set

@@ -48,6 +48,8 @@ LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "o
 QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]
 DRUMS_WORDS = ["drums", "drum", "batería", "bateria", "beat", "ritmo", "percussion", "percusión"]
 TRACK_WORDS = ["track", "tema", "full", "completo", "arrange", "arreglo"]
+MATCH_WORDS = ["match my set", "matches my set", "fits my set", "for my set", "my set's key", "que encaje",
+               "que pegue", "para mi set", "como mi set", "con mi set", "con mi proyecto", "same key as my set"]
 TIMELINE_WORDS = ["arrangement view", "in the arrangement", "en el arrangement", "timeline", "línea de tiempo",
                   "linea de tiempo", "en la línea", "vista arrangement"]
 FORM_WORDS = {
@@ -209,6 +211,8 @@ def parse_prompt(text: str) -> dict:
         params["seed"] = int(m.group(1))
     form = next((f for f, words in FORM_WORDS.items() if _has(t, words)), None)
     timeline = _has(t, TIMELINE_WORDS)
+    if _has(t, MATCH_WORDS):
+        params["match"] = "live"
     if _has(t, SONG_WORDS) or form or timeline:
         action = "song"
         if form:

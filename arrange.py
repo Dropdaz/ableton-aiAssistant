@@ -244,7 +244,9 @@ def send_arrangement(live, script: Path, log=print) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--style", choices=list(STYLE_SCALE), default="hypnotic")
-    ap.add_argument("--key", default="F")
+    ap.add_argument("--key", default=None, help="default F, or from --match")
+    ap.add_argument("--match", default=None, help='take key, scale and tempo from a set: "live" (the open set) '
+                    'or a .als file (only read); --key/--scale/--bpm still win')
     ap.add_argument("--scale", choices=["minor", "dorian", "phrygian"], default=None,
                     help="default depends on the style")
     ap.add_argument("--bars", type=int, default=32, help="up to 32 (structure mode)")
@@ -264,6 +266,8 @@ def main(argv=None):
     ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier arrangement folder "
                     "(rewrites its session.txt; no generation)")
     args = ap.parse_args(argv)
+    from analysis.report import apply_match
+    apply_match(args)
     profile = None
     if args.profile:
         from automation.learn import load

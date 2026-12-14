@@ -299,7 +299,9 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--style", choices=list(STYLE_SCALE), default="hypnotic")
-    ap.add_argument("--key", default="F")
+    ap.add_argument("--key", default=None, help="default F, or from --match")
+    ap.add_argument("--match", default=None, help='take key, scale and tempo from a set: "live" (the open set) '
+                    'or a .als file (only read); --key/--scale/--bpm still win')
     ap.add_argument("--scale", choices=["minor", "dorian", "phrygian"], default=None)
     ap.add_argument("--bpm", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
@@ -320,6 +322,8 @@ def main(argv=None):
     ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier song folder "
                     "(rewrites song.txt and full_song.mid; no generation)")
     args = ap.parse_args(argv)
+    from analysis.report import apply_match
+    apply_match(args)
     profile = None
     if args.profile:
         from automation.learn import load
