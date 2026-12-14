@@ -235,3 +235,31 @@ def volume_fade(bars: int, fade_in_bars: float = 0, fade_out_bars: float = 0, le
     else:
         pts.append((float(total), level))
     return pts
+
+
+def drum_filter_lane(energy, low: float = 0.35, build_bars: int = 4, threshold: float = 0.5):
+    """Low-pass on the drums: fully open in the grooves, closed in kick-less stretches, opening
+    over their last `build_bars` bars and snapping open on the return of the kick."""
+    bars = len(energy)
+    pts = [(0.0, 1.0 if energy[0] > threshold else low)]
+    b = 0
+    while b < bars:
+        if energy[b] > threshold:
+            b += 1
+            continue
+        start = b
+        while b < bars and energy[b] <= threshold:
+            b += 1
+        end = b                                           # first bar with the kick back (or the end)
+        build = min(build_bars, max(1, (end - start) // 2))
+        t0, t1 = start * BEATS_PER_BAR, end * BEATS_PER_BAR
+        if start:
+            pts += [(t0 - 0.01, 1.0), (t0, low)]
+        pts.append(((end - build) * BEATS_PER_BAR, low))
+        if end < bars:
+            pts += [(t1 - 0.01, 0.92), (t1, 1.0)]
+        else:
+            pts.append((t1, 0.92))
+    if pts[-1][0] < bars * BEATS_PER_BAR:
+        pts.append((float(bars * BEATS_PER_BAR), pts[-1][1]))
+    return pts

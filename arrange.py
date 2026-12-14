@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from symusic import Score, Tempo  # noqa: E402
 
-from automation.curves import (drive_lane, energy_per_bar, filter_lane, organic, sample,  # noqa: E402
+from automation.curves import (drive_lane, drum_filter_lane, energy_per_bar, filter_lane, organic, sample,  # noqa: E402
                                sections, simplify, space_lane, texture_lane, volume_fade)
 from session import language as L  # noqa: E402
 from techno_bass import STYLE_SCALE, bassline  # noqa: E402
@@ -57,6 +57,8 @@ CHAINS = {
 }
 KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit",
         "experimental": "Glas Kit"}
+# Effects after the kit: a low-pass that closes in breakdowns and opens into the drop.
+DRUM_CHAIN = ["Auto Filter"]
 # Parts kept from the rule-based arrangement in structure mode (the model plays the rest).
 LOCK = {"experimental": ("kick", "clap", "snare", "hats")}   # keeps the polymetric hats
 
@@ -131,7 +133,8 @@ def automation_for(style, energy, seed, profile=None) -> dict:
     total = bars * BEATS_PER_BAR
     bass_chain, pad_chain = CHAINS["bass"][style], CHAINS["pad"][style]
     lanes = {
-        "drums": [("mixer", "send a", space(seed + 10, 0.05))],
+        "drums": [("mixer", "send a", space(seed + 10, 0.05)),
+                  ("Auto Filter", "cutoff", drum_filter_lane(energy))],
         "bass": [("Auto Filter", "cutoff", filt(seed + 20, 0.5))],
         "pad": [
             ("Auto Filter", "cutoff", filt(seed + 30, 0.4)),
@@ -164,6 +167,7 @@ def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None, prof
     ops = [L.TrackOp(part, name or f"AI {part} ({style}, {key})")]
     if part == "drums":
         ops.append(L.KitOp(part, kit or KITS.get(style, "")))
+        ops.extend(L.DeviceOp(part, d) for d in DRUM_CHAIN)
     else:
         ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
     ops.append(L.ClipOp(part, float(bars * BEATS_PER_BAR), f"{style} {part}"))

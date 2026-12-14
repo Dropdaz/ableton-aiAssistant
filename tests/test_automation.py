@@ -67,3 +67,20 @@ def test_rescript_rebuilds_the_same_script(tmp_path):
     script.write_text(before.replace("TEMPO", "# edited\nTEMPO"), encoding="utf-8")
     rescript(script.parent)
     assert script.read_text(encoding="utf-8") == before
+
+
+def test_drum_filter_closes_in_breakdowns_and_opens_into_the_drop():
+    from automation.curves import BEATS_PER_BAR, drum_filter_lane
+    energy = [1.0] * 8 + [0.3] * 8 + [1.0] * 8
+    pts = drum_filter_lane(energy)
+
+    def at(bar):
+        t = bar * BEATS_PER_BAR
+        for (a, va), (b, vb) in zip(pts, pts[1:]):
+            if a <= t <= b:
+                return va if b == a else va + (vb - va) * (t - a) / (b - a)
+        return pts[-1][1]
+    assert at(4) == 1.0 and at(9) == 0.35 and at(11.9) == 0.35
+    assert 0.35 < at(14) < at(15.5) < 1.0 and at(17) == 1.0
+    assert pts[-1][0] == 24 * BEATS_PER_BAR
+    assert drum_filter_lane([1.0] * 4) == [(0.0, 1.0), (16.0, 1.0)]

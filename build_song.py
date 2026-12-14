@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from symusic import Note, Score, Tempo, Track  # noqa: E402
 
-from arrange import CHAINS, KITS, automation_for, make_parts, score_notes  # noqa: E402
+from arrange import CHAINS, DRUM_CHAIN, KITS, automation_for, make_parts, score_notes  # noqa: E402
 from automation.curves import BEATS_PER_BAR, energy_per_bar, volume_fade  # noqa: E402
 from session import language as L  # noqa: E402
 from techno_bass import STYLE_SCALE  # noqa: E402
@@ -152,6 +152,7 @@ def song_script(style, key, bpm, files: dict, energy, seed, kit="", profile=None
         ops.append(L.TrackOp(part, f"AI {part} ({style}, {key})"))
         if part == "drums":
             ops.append(L.KitOp(part, kit or KITS.get(style, "")))
+            ops.extend(L.DeviceOp(part, d) for d in DRUM_CHAIN)
         else:
             ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
         start = 0
