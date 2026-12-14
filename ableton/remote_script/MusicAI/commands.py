@@ -316,35 +316,52 @@ def load_drum_kit(song, track_index, name_contains="", **_):
 DEVICE_CATEGORIES = ("instruments", "audio_effects", "midi_effects", "drums", "max_for_live")
 
 
+def _strip_ext(name):
+    low = name.lower()
+    for ext in (".adv", ".adg", ".amxd"):
+        if low.endswith(ext):
+            return low[:-len(ext)]
+    return low
+
+
+def _search(root, wanted, limit=20000):
+    """Breadth-first search under `root` for a loadable item called `wanted` (devices first)."""
+    stack, visited, fallback = [root], 0, None
+    while stack and visited < limit:
+        item = stack.pop(0)
+        visited += 1
+        if item.is_loadable and _strip_ext(item.name) == wanted:
+            if getattr(item, "is_device", False):
+                return item
+            fallback = fallback or item
+        if item.is_folder or getattr(item, "is_device", False):
+            stack.extend(item.children)
+    return fallback
+
+
 def _find_browser_item(browser, name, categories):
-    """Breadth-first search for a loadable device (or preset) called `name`."""
-    wanted = str(name).strip().lower()
+    """A device ("Wavetable"), a preset ("Dub Techno Bass") or a preset of a device
+    ("Drift/Dub Techno Bass", faster and unambiguous). Returns (item, category)."""
+    text = str(name).strip()
+    device, preset = (text.split("/", 1) + [None])[:2] if "/" in text else (text, None)
     for cat in categories:
-        fallback = None
         root = getattr(browser, cat, None)
         if root is None:
             continue
-        stack, visited = [root], 0
-        while stack and visited < 5000:
-            item = stack.pop(0)
-            visited += 1
-            item_name = item.name.lower()
-            for ext in (".adv", ".adg", ".amxd"):
-                if item_name.endswith(ext):
-                    item_name = item_name[:-len(ext)]
-            if item.is_loadable and item_name == wanted:
-                if getattr(item, "is_device", False):
-                    return item, cat
-                fallback = fallback or item
-            if item.is_folder or getattr(item, "is_device", False):
-                stack.extend(item.children)
-        if fallback is not None:
-            return fallback, cat
+        item = _search(root, device.strip().lower())
+        if item is None:
+            continue
+        if preset is None:
+            return item, cat
+        found = _search(item, preset.strip().lower())
+        if found is not None:
+            return found, cat
     return None, None
 
 
 def load_device(song, track_index, name, category=None, force=False, **_):
-    """Load a native device (e.g. "Wavetable", "Auto Filter") or preset at the end of a track.
+    """Load a native device ("Wavetable", "Auto Filter"), a preset ("Dub Techno Bass") or a
+    device's preset ("Drift/Dub Techno Bass") at the end of a track.
 
     An instrument is refused if the track already has one (loading would
     replace it). Effects are appended after the last device.

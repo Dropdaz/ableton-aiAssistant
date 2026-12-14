@@ -51,7 +51,8 @@ class Decoder:
     def _device_index(self, t: _Track, name: str) -> int:
         wanted = name.lower()
         for requested, idx in reversed(t.devices):
-            if requested.lower() == wanted:
+            # "Drift/Dub Techno Bass" can be referred to as the whole, "Drift" or "Dub Techno Bass"
+            if wanted in {requested.lower(), *(part.strip().lower() for part in requested.split("/"))}:
                 return idx
         if self.dry:
             raise DecodeError(f"device {name!r} was not loaded on this track")

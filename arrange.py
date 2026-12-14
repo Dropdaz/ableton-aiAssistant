@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -35,19 +36,23 @@ from techno_pad import pad  # noqa: E402
 
 BEATS_PER_BAR = 4
 
-# Instrument and effect chains per part and style (native Live 12 Suite devices).
+# Instrument and effect chains per part and style. "Device/Preset" names are
+# presets of Live 12 Suite's Core Library (checked in
+# Resources/Core Library/Devices); the device type stays addressable as
+# "Drift", "Wavetable"... in SET and AUTOMATE.
 CHAINS = {
     "bass": {
-        "hypnotic": ["Operator", "Auto Filter", "Saturator"],
-        "hard_groove": ["Wavetable", "Auto Filter", "Saturator"],
-        "industrial": ["Wavetable", "Roar", "Auto Filter"],
+        "hypnotic": ["Drift/Dub Techno Bass", "Auto Filter", "Saturator"],
+        "hard_groove": ["Operator/House Bass", "Auto Filter", "Saturator"],
+        "industrial": ["Wavetable/Granite Face", "Roar", "Auto Filter"],
     },
     "pad": {
-        "hypnotic": ["Wavetable", "Auto Filter", "Hybrid Reverb", "Utility"],
-        "hard_groove": ["Drift", "Auto Filter", "Echo", "Hybrid Reverb"],
-        "industrial": ["Wavetable", "Corpus", "Auto Filter", "Hybrid Reverb"],
+        "hypnotic": ["Wavetable/Drifting Ambient Pad", "Auto Filter", "Hybrid Reverb", "Utility"],
+        "hard_groove": ["Drift/Rising Fog Pad", "Auto Filter", "Echo", "Hybrid Reverb"],
+        "industrial": ["Wavetable/Grungey Ambient Pad", "Corpus", "Auto Filter", "Hybrid Reverb"],
     },
 }
+KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit"}
 
 
 def score_notes(score: Score) -> list[dict]:
@@ -116,7 +121,7 @@ def automation_for(style, energy, seed) -> dict:
         lanes["bass"].append(("Saturator", "drive", drive_lane(energy, style, seed + 21)))
     if "Roar" in bass_chain:
         lanes["bass"].append(("Roar", "drive", drive_lane(energy, style, seed + 21)))
-    if pad_chain[0] == "Wavetable":
+    if pad_chain[0].split("/")[0] == "Wavetable":
         lanes["pad"].append(("Wavetable", "position", texture_lane(bars, style, seed + 50)))
     if "Utility" in pad_chain:
         width = simplify(sample(organic(0.7, 0.2, seed + 60, 12), total, 1.0), 0.02)
@@ -134,7 +139,7 @@ def part_ops(part, style, key, bars, file, energy, seed, kit="", name=None) -> l
     lanes = automation_for(style, energy, seed)
     ops = [L.TrackOp(part, name or f"AI {part} ({style}, {key})")]
     if part == "drums":
-        ops.append(L.KitOp(part, kit))
+        ops.append(L.KitOp(part, kit or KITS.get(style, "")))
     else:
         ops.extend(L.DeviceOp(part, d) for d in CHAINS[part][style])
     ops.append(L.ClipOp(part, float(bars * BEATS_PER_BAR), f"{style} {part}"))
@@ -168,11 +173,35 @@ def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_on
     ops = build_script(style, key, bars, bpm, files, energy, seed, kit)
     script = out / "session.txt"
     secs = sections(energy)
-    header = (f"# {style} in {key} {scale}, {bpm} BPM, {bars} bars, seed {seed}\n"
-              f"# sections: {', '.join(s['kind'] for s in secs)}\n")
-    script.write_text(header + L.to_text(ops), encoding="utf-8")
+    script.write_text(script_header(style, key, scale, bpm, bars, seed, secs) + L.to_text(ops), encoding="utf-8")
     return {"dir": str(out), "script": str(script), "files": files, "bpm": bpm, "scale": scale,
             "sections": [s["kind"] for s in secs]}
+
+
+HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, (\d+) bars, seed (\d+)")
+
+
+def script_header(style, key, scale, bpm, bars, seed, secs) -> str:
+    """First lines of session.txt; rescript() reads the first one back with HEADER."""
+    return (f"# {style} in {key} {scale}, {bpm} BPM, {bars} bars, seed {seed}\n"
+            f"# sections: {', '.join(s['kind'] for s in secs)}\n")
+
+
+def rescript(folder: Path, kit: str = "") -> Path:
+    """Rewrite session.txt of an earlier arrangement from its MIDI files (e.g. after
+    changing CHAINS or the automation), without running the models again."""
+    script = Path(folder) / "session.txt"
+    m = HEADER.match(script.read_text(encoding="utf-8").splitlines()[0])
+    if not m:
+        raise ValueError(f"{script} has no arrangement header")
+    style, key, scale, bpm, bars, seed = m.groups()
+    bpm, bars, seed = int(bpm), int(bars), int(seed)
+    files = {p: f"{p}.mid" for p in ("drums", "bass", "pad")}
+    energy = energy_per_bar(score_notes(Score(str(Path(folder) / files["drums"]))), bars)
+    ops = build_script(style, key, bars, bpm, files, energy, seed, kit)
+    script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy)) + L.to_text(ops),
+                      encoding="utf-8")
+    return script
 
 
 def send_arrangement(live, script: Path, log=print) -> dict:
@@ -192,11 +221,22 @@ def main(argv=None):
     ap.add_argument("--bpm", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rules-only", action="store_true", help="no model: rule-based drums and bass (fast)")
-    ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: the first kit)")
+    ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/arrange"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set")
     ap.add_argument("--ableton-dry-run", action="store_true", help="print the Live calls instead")
+    ap.add_argument("--from-dir", type=Path, help="reuse the MIDI files of an earlier arrangement folder "
+                    "(rewrites its session.txt; no generation)")
     args = ap.parse_args(argv)
+    if args.from_dir:
+        script = rescript(args.from_dir, args.kit)
+        print(f"rewrote {script}")
+        if args.ableton or args.ableton_dry_run:
+            from ableton.client import AbletonClient
+            with AbletonClient(dry_run=args.ableton_dry_run) as live:
+                r = send_arrangement(live, script)
+            print("Live:", ", ".join(f"{h} -> track {x['track_index']}" for h, x in r["tracks"].items()))
+        return
 
     info = write_arrangement(args.style, args.key, args.bars, args.seed, args.out_dir, args.bpm,
                              args.rules_only, args.scale, args.kit)

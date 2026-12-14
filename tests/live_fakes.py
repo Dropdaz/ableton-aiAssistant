@@ -107,10 +107,14 @@ BROWSER_DEVICES = {
 }
 
 
+PRESETS = {"Wavetable": ["Sub Terrain", "Drifting Ambient Pad"]}
+
+
 class Item:
-    def __init__(self, name, children=(), device=False):
+    def __init__(self, name, children=(), device=False, preset_of=None):
         self.name, self.children, self.is_device = name, list(children), device
-        self.is_loadable, self.is_folder, self.uri = device, not device, name
+        self.is_loadable, self.is_folder, self.uri = device or bool(preset_of), not (device or preset_of), name
+        self.device_name = preset_of or name
 
 
 class Browser:
@@ -118,13 +122,15 @@ class Browser:
         self.song = song
         by_cat = {}
         for name, (cat, *_rest) in BROWSER_DEVICES.items():
-            by_cat.setdefault(cat, []).append(Item(name, device=True))
+            presets = [Item(f"{p}.adv", preset_of=name) for p in PRESETS.get(name, [])]
+            by_cat.setdefault(cat, []).append(Item(name, presets, device=True))
         for cat in commands.DEVICE_CATEGORIES:
             setattr(self, cat, Item(cat, by_cat.get(cat, [])))
 
     def load_item(self, item):
-        _, cls, dtype, params = BROWSER_DEVICES[item.name]
-        self.song.view.selected_track.devices.append(Device(item.name, cls, dtype, params))
+        _, cls, dtype, params = BROWSER_DEVICES[item.device_name]
+        name = item.name[:-4] if item.name.endswith(".adv") else item.name
+        self.song.view.selected_track.devices.append(Device(name, cls, dtype, params))
 
 
 def install_live(monkeypatch, s):

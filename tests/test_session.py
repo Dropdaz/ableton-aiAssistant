@@ -115,3 +115,22 @@ def test_dump_devices_cleans_up(song):
     rep = check(result, log=lambda *_: None)
     assert rep["Auto Filter"]["resolved"]["cutoff"] == "Frequency"
     assert "attack" in rep["Wavetable"]["unresolved"]
+
+
+def test_presets_by_device_and_name(song):
+    script = """TRACK pad
+DEVICE pad "Wavetable/Drifting Ambient Pad"
+DEVICE pad "Auto Filter"
+SET pad Wavetable cutoff=0.5
+CLIP pad length=4
+AUTOMATE pad "Drifting Ambient Pad" position 0:0.2 4:0.6
+"""
+    live = Client(song)
+    run_script(live, script)
+    track = song.tracks[1]
+    assert [d.name for d in track.devices] == ["Drifting Ambient Pad", "Auto Filter"]
+    wt = {p.name: p.value for p in track.devices[0].parameters}
+    assert wt["Filter 1 Freq"] == pytest.approx(0.5)
+    assert "Osc 1 Pos" in track.clip_slots[0].clip.envelopes
+    with pytest.raises(Exception, match="no device or preset"):
+        live.call("load_device", track_index=1, name="Wavetable/Nope")

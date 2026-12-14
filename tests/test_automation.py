@@ -56,3 +56,14 @@ def test_arrange_rules_only_script(tmp_path):
     assert 'AUTOMATE drums mixer "send a"' in text and "DEVICE bass Roar" in text
     autos = [o for o in ops if isinstance(o, L.AutomateOp)]
     assert all(0 <= v <= 1 and 0 <= t <= 64 for o in autos for t, v in o.points)
+
+
+def test_rescript_rebuilds_the_same_script(tmp_path):
+    from arrange import rescript, write_arrangement
+    info = write_arrangement("hard_groove", "A", 8, 2, tmp_path, rules_only=True, log=lambda *_: None)
+    script = Path(info["script"])
+    before = script.read_text(encoding="utf-8")
+    assert 'KIT drums "AG Techno Kit"' in before and 'DEVICE bass "Operator/House Bass"' in before
+    script.write_text(before.replace("TEMPO", "# edited\nTEMPO"), encoding="utf-8")
+    rescript(script.parent)
+    assert script.read_text(encoding="utf-8") == before
