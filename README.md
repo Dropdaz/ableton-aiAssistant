@@ -55,9 +55,9 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 | 3. Ableton bridge (writing) | Remote Script + client: generations appear as new clips in the open set | **Built**, waiting for the first test inside Live |
 | 4. Reading and analyzing the set | Live + offline (`.als`) reading; key, chords, density, devices | **Built** (2026-12-14); `.als` reading checked on real Live 12.1 sets |
 | 5. Native instruments and devices | Load native devices, parameter dump, device dictionary | **Built**, parameter names to confirm with `dump_devices.py` in Live |
-| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | **Built**: continue, vary, accompany (bass, pad), transpose. Infill pending |
+| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | **Built**: continue, vary, fill, infill, accompany (bass, pad), transpose |
 | 7. Automation and effects | Musically meaningful automation curves written into clips | **Built**, needs listening in Live |
-| 8. Interface and language | Full CLI, local web app, grammar commands, optional Max for Live device | **Built** except the optional Max for Live device |
+| 8. Interface and language | Full CLI, local web app, grammar commands, optional Max for Live device | **Built** (Max for Live bridge not yet opened in Max) |
 
 ### Phase 1 — done
 
@@ -101,9 +101,10 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ### Phase 6 — built
 
 - Continue or vary a clip of the open set (`continue_clip.py`, or the web page on the selected clip).
+- **Fill**: a fill at the end of a loop (the loop is played twice to the model, which rewrites the last beats).
+- **Infill**: regenerate a range of bars in the middle of a clip; what comes after the gap is given to the model as anticipated controls, so the new bars lead into it, and everything outside the gap stays as it was.
 - **Accompany**: a bassline (model, locked to the clip's drums) or an organic pad, in the set's detected key, on a new track with its devices and automation.
 - **Transpose** a clip into a new clip.
-- Pending: infilling (regenerating bars in the middle of a clip).
 
 ### Phase 7 — built
 
@@ -117,13 +118,28 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 
 - **Web app** at `http://127.0.0.1:8765` ([server/index.html](server/index.html)): text prompts, full track, drums, actions on the clip selected in Live, set analysis, and a live connection status.
 - **Text commands and keyword prompts** ([interface/prompt.py](interface/prompt.py)), in English or Spanish: *“dark hypnotic track in F minor, 128 bpm”*, *“tema industrial oscuro en Mi frigio a 140”*, *“bajo en La para la pista 2”*, *“transpose track 1 clip 0 +3”*, *“analyze”*.
-- Not done: the optional Max for Live device and the optional text encoder (8e).
+- **One entry point** ([musicai.py](musicai.py)): `python musicai.py <command>` for every tool, and `python musicai.py say "..."` for any text prompt without the server.
+- **Max for Live bridge** ([m4l/](m4l/README.md)): a Node for Max script and a patch to type prompts inside Live; it talks to the local server. The script was run against the server; the patch has not been opened in Max yet.
+- **Checks**: `python musicai.py doctor` (packages, models, installed Remote Script, connection and protocol, the MusicAI lines of Live's log) and a first-run checklist, [docs/first_run.md](docs/first_run.md).
+- Not done: the optional text encoder (8e); keyword prompts cover the vocabulary so far.
+
+### Personalization
+
+Everything here reads your sets and never writes to them.
+
+- **Automation habits** ([automation/learn.py](automation/learn.py)): how long your holds and sweeps last, how far and how often parameters move, per kind of parameter. The filter and space lanes then move at your pace and get your typical sweeps and jumps.
+- **Chord habits** ([analysis/harmony.py](analysis/harmony.py)): which chords you use relative to the key and what follows what. Pads follow those moves, with 7ths when you mostly play them.
+- **Groove** ([analysis/groove.py](analysis/groove.py)): timing and accents per 16th, from drum clips on a grid. Clips played freely, not quantized, are detected and skipped.
+- `python musicai.py personalize your.als other.als` learns all three. The server and `say` then use them automatically (`personal: false` turns that off). `--match live` (or a `.als` file) takes the key and tempo of a set.
+- **Previews without Live** ([render_audio.py](render_audio.py)): every arrangement and song also gets a WAV made with a small built-in synth, to check rhythm, structure and harmony anywhere. The web page plays it.
 
 ## Repository layout
 
 ```
 ├── PROJECT_SPEC.md          full specification
-├── pyproject.toml
+├── musicai.py               single entry point: subcommands and `say "..."`
+├── doctor.py                installation / connection check
+├── docs/first_run.md        step-by-step first test inside Live
 ├── data/
 │   ├── download.py          download + extract the Groove MIDI Dataset
 │   ├── explore.py           exploratory analysis
@@ -131,6 +147,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 │   ├── roundtrip.py         MIDI → tokens → MIDI check
 │   ├── techno_patterns.py   rule-based techno drum generator (synthetic data, prompts)
 │   ├── techno_bass.py       rule-based techno basslines (seed bars)
+│   ├── techno_pad.py        rule-based pads and drones
 │   └── amt_dataset.py       fine-tuning data for the base model
 ├── model/
 │   ├── amt.py               fast sampler for the base model
@@ -139,27 +156,24 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── finetune_amt.py          fine-tuning (Colab GPU)
 ├── generate_techno.py       style + tempo → techno drum .mid (optionally into Live)
 ├── generate_bass.py         drums + key → bassline locked to them
-├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
+├── continue_clip.py         continue / vary / fill / infill a clip of the open set (or a MIDI file)
+├── arrange.py               32-bar track: drums + bass + pad, devices and automation
+├── build_song.py            whole song: intro, grooves, breakdown, outro (scenes or Arrangement)
+├── render_audio.py          WAV previews with a small built-in synth
 ├── evaluate_techno.py       objective comparison of models
-├── arrange.py               full track: drums + bass + pad, devices and automation
-├── docs/first_run.md        step-by-step first test inside Live
-├── doctor.py                installation / connection check
-├── m4l/                     optional Max for Live device: prompts from inside Live (see m4l/README.md)
-├── musicai.py              single entry point: subcommands and `say "..."`
-├── build_song.py            whole song as scenes: intro, groove A, breakdown, groove B, outro
 ├── analyze.py               set report from Live, a .als file or a MIDI file
 ├── run_session.py           send a session-language script to Live
 ├── dump_devices.py          dump native device parameters, check the dictionary
 ├── train.py, generate.py    baseline training and generation
-├── data/techno_pad.py       rule-based pads and drones
-├── analysis/                key detection, clip statistics, .als parser, Live reader, report
-├── automation/curves.py     automation shapes and structure-aware lanes
+├── analysis/                key, chords, clip statistics, .als parser, Live reader, report, groove, harmony
+├── automation/              automation shapes, structure-aware lanes, learning the author's habits
 ├── session/                 session language, decoder, device dictionary
 ├── interface/prompt.py      text commands and keyword prompts (English / Spanish)
 ├── ableton/
 │   ├── remote_script/MusicAI   runs inside Live
-│   ├── client.py, dev_console.py, install.py
+│   └── client.py, dev_console.py, install.py
 ├── server/                  local HTTP server + web page
+├── m4l/                     optional Max for Live bridge
 ├── tests/                   pytest tests
 └── experiments/LOG.md       experiment log
 ```
