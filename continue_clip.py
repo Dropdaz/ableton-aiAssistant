@@ -1,5 +1,8 @@
 """Continue, vary or infill an existing drum clip from the open Live set (or a MIDI file).
 
+Chord, bass and lead clips can be continued or varied too (continue_pitched, used by the server
+on the selected clip): the base model, limited to the clip's own pitch classes and range.
+
   continue  the clip is the prompt; the model writes what comes next
             (e.g. 4 bars in -> 12 new bars out), into a NEW clip
   vary      the model plays the clip's length again after hearing it, so the
@@ -29,7 +32,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "data"))
 
 from anticipation.config import TIME_RESOLUTION  # noqa: E402
-from anticipation.vocab import NOTE_OFFSET, TIME_OFFSET  # noqa: E402
+from anticipation.vocab import DUR_OFFSET, NOTE_OFFSET, TIME_OFFSET  # noqa: E402
 from symusic import Note, Score, Tempo, Track  # noqa: E402
 
 from amt_dataset import score_to_events  # noqa: E402
@@ -41,8 +44,14 @@ TPQ = 480
 KICK = 36
 
 
-def notes_to_score(notes: list[dict], bpm: float) -> Score:
-    tr = Track("Drums", 0, True)
+# General MIDI program the base model is told it is continuing, per role of a pitched clip
+ROLE_PROGRAM = {"bass": 38, "chords": 4, "lead": 81}
+MAX_PITCH = 128
+
+
+def notes_to_score(notes: list[dict], bpm: float, program: int | None = None) -> Score:
+    """Live clip notes -> Score: a drum track, or a pitched track with `program`."""
+    tr = Track("Drums", 0, True) if program is None else Track("Clip", program, False)
     for n in notes:
         if n.get("mute"):
             continue
@@ -60,7 +69,8 @@ def loop_to(score: Score, loop_beats: float, min_beats: float) -> Score:
     reps = max(1, math.ceil(min_beats / loop_beats))
     out = Score(TPQ)
     out.tempos.append(Tempo(0, score.tempos[0].qpm))
-    tr = Track("Drums", 0, True)
+    src = score.tracks[0]
+    tr = Track(src.name, src.program, src.is_drum)
     span = round(loop_beats * TPQ)
     for r in range(reps):
         for n in score.tracks[0].notes:
@@ -99,6 +109,62 @@ def continue_loop(model, velocity: VelocityModel, loop: Score, loop_beats: float
     new.tempos.clear()
     new.tempos.append(Tempo(0, float(bpm)))
     return new
+
+
+def pitched_role(notes: list[dict], length_beats: float) -> str | None:
+    """"bass", "chords" or "lead" for a pitched clip, None for drums (analysis.notes.describe_clip)."""
+    from analysis.notes import describe_clip
+    role = describe_clip([n for n in notes if not n.get("mute")], length_beats)["role"]
+    return role if role in ROLE_PROGRAM else None
+
+
+def continue_pitched(model, loop: Score, loop_beats: float, mode: str, bars: int, context_bars: int = 4,
+                     seed: int = 0, top_p: float = 0.95, temperature: float = 1.0, quantize: float = 0.5) -> Score:
+    """continue / vary for a pitched clip (bass, chords, lead) with the base model.
+
+    The model may only use the pitch classes the clip already uses, within its range (a fifth of
+    margin), so the result stays in the clip's harmony. Velocities follow the clip's own.
+    """
+    src = loop.tracks[0]
+    program = src.program
+    bpm = loop.tempos[0].qpm
+    prompt = loop_to(loop, loop_beats, context_bars * 4)
+    prompt_beats = max(1, math.ceil(context_bars * 4 / loop_beats)) * loop_beats
+    out_beats = loop_beats if mode == "vary" else bars * 4
+    sec_per_beat = 60 / bpm
+    events, _ = score_to_events(prompt, pitched=True)
+    pcs = {n.pitch % 12 for n in src.notes}
+    lo, hi = min(n.pitch for n in src.notes) - 7, max(n.pitch for n in src.notes) + 7
+    allowed = tuple(p for p in range(max(0, lo), min(127, hi) + 1) if p % 12 in pcs)
+    polyphonic = len({n.time for n in src.notes}) < len(src.notes)
+    cfg = SamplingConfig(top_p=top_p, temperature=temperature, instrument=program, allowed_pitches=allowed,
+                         min_gap=0 if polyphonic else round(TIME_RESOLUTION * sec_per_beat / 8))
+    result = continue_events(model, events, prompt_beats * sec_per_beat, (prompt_beats + out_beats) * sec_per_beat,
+                             cfg, seed=seed)
+    rng = random.Random(seed)
+    vels = [n.velocity for n in src.notes] or [100]
+    ticks_per_sec = bpm / 60 * TPQ
+    step = TPQ // 4
+    start = round(prompt_beats * TPQ)
+    end = start + round(out_beats * TPQ)
+    tr = Track(src.name, program, False)
+    for t, d, n in zip(result[0::3], result[1::3], result[2::3]):
+        note = n - NOTE_OFFSET
+        if note // MAX_PITCH != program:
+            continue
+        tick = (t - TIME_OFFSET) / TIME_RESOLUTION * ticks_per_sec
+        grid = round(tick / step) * step
+        tick = round(tick + quantize * (grid - tick))
+        if not start <= tick < end:
+            continue
+        dur = max(step // 2, round((d - DUR_OFFSET) / TIME_RESOLUTION * ticks_per_sec))
+        tr.notes.append(Note(tick - start, min(dur, end - tick), note % MAX_PITCH,
+                             max(1, min(127, rng.choice(vels) + rng.randint(-5, 5)))))
+    tr.notes.sort(key=lambda x: (x.time, x.pitch))
+    out = Score(TPQ)
+    out.tempos.append(Tempo(0, float(bpm)))
+    out.tracks.append(tr)
+    return out
 
 
 def infill(model, velocity: VelocityModel, clip: Score, start_beat: float, end_beat: float,

@@ -197,3 +197,19 @@ def test_history_and_send_later(live_server):
     assert len(song.tracks) == tracks + 4
     code, bad = post(url + "/send", {"script": str(Path(__file__))})
     assert code == 400
+
+
+def test_vary_a_chord_clip_uses_the_pitched_path(live_server):
+    from live_fakes import Clip
+    url, song = live_server
+    song.create_midi_track(-1)                            # a user track with a chord clip
+    chords = [(p, float(b * 2), 1.5, 90.0, False) for b in range(2) for p in (53, 56, 60, 63)]
+    song.tracks[1].clip_slots[0].clip = Clip(4.0, chords)
+    song.tracks[1].clip_slots[0].clip.name = "chords"
+    code, body = post(url + "/vary", {"track": 1, "clip": 0, "mode": "vary", "seed": 3})
+    assert code == 200, body
+    assert body["result"]["clip_kind"] == "chords"
+    code, body = post(url + "/vary", {"track": 1, "clip": 0, "mode": "fill"})
+    assert code == 400 and "drum clips" in body["error"]
+    code, body = post(url + "/vary", {"track": 0, "clip": 0, "mode": "vary", "seed": 1})
+    assert code == 200 and body["result"]["clip_kind"] == "drums"

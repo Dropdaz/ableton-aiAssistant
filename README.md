@@ -100,7 +100,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 
 ### Phase 6 — built
 
-- Continue or vary a clip of the open set (`continue_clip.py`, or the web page on the selected clip).
+- Continue or vary a clip of the open set (`continue_clip.py`, or the web page on the selected clip). Drum clips use the fine-tuned drum model; chord, bass and lead clips use the base model, limited to the pitch classes and range the clip already uses.
 - **Fill**: a fill at the end of a loop (the loop is played twice to the model, which rewrites the last beats).
 - **Infill**: regenerate a range of bars in the middle of a clip; what comes after the gap is given to the model as anticipated controls, so the new bars lead into it, and everything outside the gap stays as it was.
 - **Accompany**: a bassline (model, locked to the clip's drums) or an organic pad, in the set's detected key, on a new track with its devices and automation.

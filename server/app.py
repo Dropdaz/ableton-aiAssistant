@@ -320,7 +320,7 @@ class Generator:
     def vary(self, req: dict) -> dict:
         """vary / continue / fill (last bar) / infill (start_bar..end_bar) a clip, into a NEW clip."""
         from ableton.client import score_to_clip_notes
-        from continue_clip import continue_loop, fill_loop, infill, notes_to_score
+        from continue_clip import ROLE_PROGRAM, continue_loop, continue_pitched, fill_loop, infill, notes_to_score,             pitched_role
         mode = req.get("mode", "vary")
         if mode not in ("vary", "continue", "fill", "infill"):
             raise ValueError("mode must be vary, continue, fill or infill")
@@ -328,10 +328,20 @@ class Generator:
         seed = int(req.get("seed", time.time_ns() % 100000))
         track, clip, info, bpm = self._read_clip(req)
         loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
-        source = notes_to_score(info["notes"], bpm)
+        role = pitched_role(info["notes"], info["length"])     # None: a drum clip
+        if role:                                               # a Drum Rack on the track means drums anyway
+            with self.client({}) as live:
+                devices = live.call("get_track_details", track_index=track)["devices"]
+            if any(d.get("drum_rack") for d in devices):
+                role = None
         lock_kick = bool(req.get("lock_kick"))
+        if role and mode in ("fill", "infill"):
+            raise ValueError(f"{mode} works on drum clips; this clip looks like {role}: use vary or continue")
+        source = notes_to_score(info["notes"], bpm, ROLE_PROGRAM[role] if role else None)
         with self.lock:
-            if mode == "fill":
+            if role:
+                new = continue_pitched(self.bass_model(), source, loop_beats, mode, bars, seed=seed)
+            elif mode == "fill":
                 new = fill_loop(self.model, self.velocity, source, loop_beats, lock_kick=lock_kick, seed=seed)
             elif mode == "infill":
                 start = _num(req, "start_bar", None, 0, 1024, int)
@@ -348,7 +358,8 @@ class Generator:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"track{track}_clip{clip}_{mode}_{seed:05d}.mid"
         new.dump_midi(path)
-        out = {"file": str(path), "notes": len(notes), "source": {"track": track, "clip": clip}}
+        out = {"file": str(path), "notes": len(notes), "source": {"track": track, "clip": clip},
+               "clip_kind": role or "drums"}
         if notes:
             with self.client(req) as live:
                 c = live.call("create_clip", track_index=track, length_beats=length,
