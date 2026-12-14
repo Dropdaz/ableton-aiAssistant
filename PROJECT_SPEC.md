@@ -247,7 +247,7 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** on a real clip, generates a continuation or variation coherent in key and rhythm.
 
-**Status (2026-12-14):** continue and vary (drum clips), accompany (bass with the model, pad with rules, in the set's detected key), transpose into a new clip: in `continue_clip.py` and the server (`/vary`, `/accompany`, `/transpose`). No dedicated training for these tasks yet (the pretrained model's anticipation covers continuation and accompaniment). Fill (end of a loop) and infill (bars in the middle of a clip, with the following material as anticipated controls) added the same day.
+**Status (2026-12-14):** continue and vary (drum clips), accompany (bass with the model, pad with rules, in the set's detected key), transpose into a new clip: in `continue_clip.py` and the server (`/vary`, `/accompany`, `/transpose`). No dedicated training for these tasks yet (the pretrained model's anticipation covers continuation and accompaniment). Fill (end of a loop) and infill (bars in the middle of a clip, with the following material as anticipated controls) added the same day. Also: continue / vary of pitched clips (chords, bass, lead) with the base model limited to the clip's pitch classes and range; accompany with stabs; on a chord clip, the bass and stabs follow its chords (`accompany.py`, also offline on a `.als`).
 
 ### Phase 7 — Automation and effects
 **Focus:** generate musically meaningful automation curves.

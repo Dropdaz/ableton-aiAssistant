@@ -55,7 +55,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 | 3. Ableton bridge (writing) | Remote Script + client: generations appear as new clips in the open set | **Built**, waiting for the first test inside Live |
 | 4. Reading and analyzing the set | Live + offline (`.als`) reading; key, chords, density, devices | **Built** (2026-12-14); `.als` reading checked on real Live 12.1 sets |
 | 5. Native instruments and devices | Load native devices, parameter dump, device dictionary | **Built**, parameter names to confirm with `dump_devices.py` in Live |
-| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | **Built**: continue, vary, fill, infill, accompany (bass, pad), transpose |
+| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | **Built**: continue, vary, fill, infill (drums), continue / vary (chords, bass, lead), accompany (bass, pad, stabs; following a chord clip), transpose |
 | 7. Automation and effects | Musically meaningful automation curves written into clips | **Built**, needs listening in Live |
 | 8. Interface and language | Full CLI, local web app, grammar commands, optional Max for Live device | **Built** (Max for Live bridge not yet opened in Max) |
 
