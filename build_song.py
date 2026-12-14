@@ -111,15 +111,16 @@ def build_up(score: Score, bars: int, roll_bars: int = 2) -> Score:
     return score
 
 
-def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=None, log=print, form="classic"):
+def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=None, log=print, form="classic",
+              harmony=None):
     """section -> part -> Score, and the tempo."""
     takes = {}
     for i, take in enumerate(sorted({t for _, _, t, _, _ in FORMS[form]})):
-        takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models)
+        takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models, harmony)
     song = {}
     for i, (name, bars, take, first, kind) in enumerate(FORMS[form]):
         parts = takes[take]
-        pad_part = pad(style, key, bars, bpm, seed + i, scale)
+        pad_part = pad(style, key, bars, bpm, seed + i, scale, harmony=harmony)
         if kind == "groove":
             song[name] = {"drums": _filtered(parts["drums"], lambda p: True, first, bars, bpm),
                           "bass": parts["bass"], "pad": pad_part}
@@ -189,11 +190,11 @@ def render_full(song: dict, bpm: float, form: str = "classic") -> Score:
 
 
 def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
-               models=None, log=print, profile=None, groove=None, form="classic") -> dict:
+               models=None, log=print, profile=None, groove=None, form="classic", harmony=None) -> dict:
     if form not in FORMS:
         raise ValueError(f"form must be one of {sorted(FORMS)}")
     SECTIONS = sections(form)
-    song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log, form)
+    song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log, form, harmony)
     if groove:
         from analysis.groove import apply
         for section in song.values():
@@ -278,6 +279,8 @@ def main(argv=None):
                     help="automation habits learned from your sets (python -m automation.learn your.als ...)")
     ap.add_argument("--groove", type=Path, default=None,
                     help="groove template for the drums (python -m analysis.groove --als your.als / --midi beat.mid)")
+    ap.add_argument("--harmony", type=Path, default=None,
+                    help="your chord habits for the pad (python -m analysis.harmony --als your.als)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
     ap.add_argument("--ableton-dry-run", action="store_true")
@@ -295,7 +298,8 @@ def main(argv=None):
                 "bpm": "its", "sections": ["the same sections"]}
     else:
         info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale,
-                          args.kit, profile=profile, groove=groove, form=args.form)
+                          args.kit, profile=profile, groove=groove, form=args.form,
+                          harmony=json.loads(args.harmony.read_text(encoding="utf-8")) if args.harmony else None)
     print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

@@ -30,11 +30,14 @@ PROGRESSIONS = {             # scale degrees (0-based) of each phrase's chord ro
 REGISTER = {"hypnotic": 55, "hard_groove": 57, "industrial": 50, "experimental": 53}  # lowest pad voice, around G2..A2
 
 
-def chord(root_pc: int, scale: str, degree: int, low: int, voices: int = 4, add9: bool = True) -> list[int]:
+def chord(root_pc: int, scale: str, degree: int, low: int, voices: int = 4, add9: bool = True,
+          seventh: bool = False) -> list[int]:
     """Scale-tone chord on `degree` (stacked thirds), voiced upwards from `low`."""
     steps = SCALES[scale]
     pcs = [(root_pc + steps[(degree + 2 * k) % 7]) % 12 for k in range(3)]   # triad
-    if add9:
+    if seventh:
+        pcs.append((root_pc + steps[(degree + 6) % 7]) % 12)                 # the 7th
+    elif add9:
         pcs.append((root_pc + steps[(degree + 1) % 7]) % 12)                 # the 9th: soft colour
     pitches, p = [], low
     for pc in pcs[:voices]:
@@ -46,18 +49,26 @@ def chord(root_pc: int, scale: str, degree: int, low: int, voices: int = 4, add9
 
 
 def pad(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: str | None = None,
-        phrase_bars: int = 8) -> Score:
+        phrase_bars: int = 8, harmony: dict | None = None) -> Score:
+    """harmony: the author's chord habits (analysis/harmony.py); the phrases then follow the author's
+    usual chord moves, and use 7ths instead of 9ths when the author mostly plays 7th chords."""
     rng = random.Random(seed)
     root_pc = parse_key(key)
     scale = scale or STYLE_SCALE[style]
     prog = PROGRESSIONS.get(style, PROGRESSIONS["hypnotic"])
+    seventh = False
+    if harmony:
+        from analysis.harmony import progression
+        prog = progression(harmony, SCALES[scale], phrases=max(1, -(-bars // phrase_bars)), seed=seed)
+        seventh = harmony.get("qualities", {}).get("seventh", 0) > 0.4
     low = REGISTER.get(style, 55)
     track = Track("Pad", PAD_PROGRAM, False)
     drone = Track("Drone", PAD_PROGRAM, False)
     for i, start_bar in enumerate(range(0, bars, phrase_bars)):
         span = min(phrase_bars, bars - start_bar) * BAR
         degree = prog[i % len(prog)]
-        voices = chord(root_pc, scale, degree, low, voices=4, add9=style not in ("industrial", "experimental"))
+        voices = chord(root_pc, scale, degree, low, voices=4, add9=style not in ("industrial", "experimental"),
+                       seventh=seventh)
         for v, p in enumerate(voices):
             # staggered entries (up to half a beat), slightly different releases
             delay = round(rng.uniform(0, 0.5) * TPQ) if v else 0

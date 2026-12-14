@@ -132,6 +132,12 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — The author's harmony for the pads
+- `analysis/harmony.py` on the author's sets: 18 chord clips (Tmardocompai; Prototipo1 has none), placed against the set's tonic (C# minor). Roots: i 27%, bIII 22%, iv 17%, bVII 10%, bVI 8%; most common moves bIII->i, i->bIII, iv->i, i->iv, iv->bIII; 63% of the chords are 7ths, 15% sus; a chord usually lasts 1 bar.
+- With `--harmony` (or automatically in the server once `generated/harmony.json` exists) the pad follows those moves as a Markov chain from the tonic, snapped to the target scale, and plays 7ths instead of 9ths. A hypnotic pad in F minor (seed 9) became Fm7 for 8 bars then Abmaj7 (i -> bIII), where the style default is i - i - VI - i. The pad still changes chord once per 8-bar phrase (techno pacing), not every bar like the author's songs.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

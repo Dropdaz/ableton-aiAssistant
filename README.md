@@ -218,6 +218,7 @@ python arrange.py --style industrial --key E --ableton   # 32-bar track with dev
 python build_song.py --style hypnotic --key F --ableton  # whole song as new scenes (intro ... outro)
 python musicai.py say "canción hipnótica en Fa menor"     # one entry point: any text prompt, straight into Live
 python musicai.py learn "My Song Project/My Song.als"   # learn your automation habits (read only)
+python musicai.py harmony --als "My Song Project/My Song.als"   # your chord habits, for the pads
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
 python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)

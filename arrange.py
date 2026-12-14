@@ -74,7 +74,8 @@ def _single_track(track, bpm, tpq=480) -> Score:
     return s
 
 
-def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, scale=None, models=None):
+def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, scale=None, models=None,
+               harmony=None):
     """Drums, bass and pad scores for one track.
 
     models: optional {"drums": model, "velocity": VelocityModel, "bass": model}
@@ -105,7 +106,7 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
         track, binfo = generate_bass(bass_model, drums, style, key, scale, seed=seed)
         bass = _single_track(track, bpm)
         log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
-    pads = pad(style, key, bars, bpm, seed, scale)
+    pads = pad(style, key, bars, bpm, seed, scale, harmony=harmony)
     return {"drums": drums, "bass": bass, "pad": pads}, bpm
 
 
@@ -181,10 +182,10 @@ def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_
 
 
 def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_only=False, scale=None,
-                      kit="", models=None, log=print, profile=None, groove=None) -> dict:
+                      kit="", models=None, log=print, profile=None, groove=None, harmony=None) -> dict:
     """Generate the parts, write their MIDI files and the session script. Returns paths and info.
     groove: a template from analysis/groove.py applied to the drums (the kick stays on the grid)."""
-    parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models)
+    parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models, harmony)
     if groove:
         from analysis.groove import apply
         apply(parts["drums"], groove, skip_pitches=(35, 36))
@@ -255,6 +256,8 @@ def main(argv=None):
                     help="automation habits learned from your sets (python -m automation.learn your.als ...)")
     ap.add_argument("--groove", type=Path, default=None,
                     help="groove template for the drums (python -m analysis.groove --als your.als / --midi beat.mid)")
+    ap.add_argument("--harmony", type=Path, default=None,
+                    help="your chord habits for the pad (python -m analysis.harmony --als your.als)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/arrange"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set")
     ap.add_argument("--ableton-dry-run", action="store_true", help="print the Live calls instead")
@@ -277,7 +280,8 @@ def main(argv=None):
 
     info = write_arrangement(args.style, args.key, args.bars, args.seed, args.out_dir, args.bpm,
                              args.rules_only, args.scale, args.kit, profile=profile,
-                             groove=json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None)
+                             groove=json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None,
+                             harmony=json.loads(args.harmony.read_text(encoding="utf-8")) if args.harmony else None)
     print(f"wrote {info['script']} and {', '.join(info['files'].values())} (sections: {', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

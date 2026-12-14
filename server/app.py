@@ -96,6 +96,15 @@ class Generator:
         except LiveError as e:
             info["ableton_error"] = f"{e} (the MIDI files and the session script are saved; send them later)"
 
+    HARMONY = ROOT / "generated" / "harmony.json"
+
+    def harmony(self, req: dict):
+        """The author's chord habits (analysis/harmony.py) for pads, when the file exists,
+        unless the request says personal=false."""
+        if req.get("personal") is False or not self.HARMONY.exists():
+            return None
+        return json.loads(self.HARMONY.read_text(encoding="utf-8"))
+
     def bass_model(self):
         """The pretrained model plays bass (the drum fine-tune never saw any); loaded on first use."""
         if self._bass_model is None:
@@ -174,7 +183,7 @@ class Generator:
                 models["bass"] = self.bass_model()
             info = write_arrangement(style, key, bars, seed, self.out_dir / "arrange", bpm, rules_only, scale,
                                      str(req.get("kit") or ""), models, log=lambda *_: None,
-                                     profile=self.profile(req))
+                                     profile=self.profile(req), harmony=self.harmony(req))
         if req.get("ableton") or req.get("dry_run"):
             self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "bars": bars, "seed": seed})
@@ -203,7 +212,7 @@ class Generator:
                 models["bass"] = self.bass_model()
             info = write_song(style, key, seed, self.out_dir / "songs", bpm, rules_only, scale,
                               str(req.get("kit") or ""), models, log=lambda *_: None,
-                              profile=self.profile(req), form=form)
+                              profile=self.profile(req), form=form, harmony=self.harmony(req))
         if req.get("ableton") or req.get("dry_run"):
             self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "seed": seed})
@@ -328,7 +337,7 @@ class Generator:
             score.tempos.append(Tempo(0, float(bpm)))
             score.tracks.append(tr)
         else:
-            score = pad(style, str(key), bars, bpm, seed, scale)
+            score = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"track{track}_clip{clip}_{part}_{str(key).replace('#', 's')}_{seed:05d}.mid"
         score.dump_midi(path)
