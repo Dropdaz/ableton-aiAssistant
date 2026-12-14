@@ -93,9 +93,10 @@ class Decoder:
             raise DecodeError(f"{what} on {handle!r} needs a CLIP first")
 
     def _lenient(self, fn, *args):
+        from ableton.client import LiveError
         try:
             return fn(*args)
-        except DecodeError as e:
+        except (DecodeError, LiveError) as e:
             if self.strict:
                 raise
             self.warnings.append(str(e))

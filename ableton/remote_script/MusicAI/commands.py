@@ -278,9 +278,16 @@ def get_track_details(song, track_index, **_):
 
 def _param_info(index, p):
     info = {"index": index, "name": p.name, "value": float(p.value), "min": float(p.min), "max": float(p.max),
-            "quantized": bool(p.is_quantized), "default": float(getattr(p, "default_value", p.min))}
+            "quantized": bool(p.is_quantized)}
+    try:  # Live raises "no default value available" for some parameters (e.g. macros, rack chains)
+        info["default"] = float(p.default_value)
+    except Exception:
+        info["default"] = float(p.min)
     if p.is_quantized:
-        info["items"] = [str(v) for v in getattr(p, "value_items", [])]
+        try:
+            info["items"] = [str(v) for v in p.value_items]
+        except Exception:
+            info["items"] = []
     if hasattr(p, "str_for_value"):
         try:
             info["display"] = p.str_for_value(p.value)
