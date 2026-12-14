@@ -64,9 +64,11 @@ python musicai.py arrange --style hypnotic --key F --rules-only --ableton
 
 You should get:
 
-- three new tracks: drums with the *909 Core Kit*, bass on *Drift / Dub Techno
-  Bass* followed by Auto Filter and Saturator, and the pad on *Wavetable /
-  Drifting Ambient Pad* followed by Auto Filter, Hybrid Reverb and Utility;
+- four new tracks: drums with the *909 Core Kit* and an Auto Filter, bass on
+  *Drift / Dub Techno Bass* followed by Auto Filter and Saturator, the pad on
+  *Wavetable / Drifting Ambient Pad* followed by Auto Filter, Hybrid Reverb and
+  Utility, and chord stabs on *Wavetable / A Soft Chord* followed by Auto
+  Filter, Echo and Hybrid Reverb (the stabs start at bar 9);
 - one 32-bar clip on each track;
 - clip envelopes: filter cutoff, reverb mix and others. Open a clip and look at
   its Envelopes box.
@@ -80,7 +82,7 @@ not fatal.
 python musicai.py song --style industrial --key E --rules-only --ableton
 ```
 
-This adds five new scenes at the bottom (AI intro … AI outro) and three tracks.
+This adds five new scenes at the bottom (AI intro … AI outro) and four tracks.
 Fire the scenes one after another, or record them into the Arrangement.
 With `--arrangement` the song goes straight into the Arrangement (bar 1 onwards) instead of scenes. That
 needs Live 12.1 or later; otherwise the error says so.
@@ -96,7 +98,7 @@ python musicai.py serve        # then open http://127.0.0.1:8765
 ```
 
 Select a clip in Session View and use the *Selected clip* tab: vary,
-continue, fill, infill, bass, pad, transpose. The result always goes to a new
+continue, fill, infill, bass, pad, stabs, transpose. The result always goes to a new
 clip or a new track.
 
 ## If something fails
