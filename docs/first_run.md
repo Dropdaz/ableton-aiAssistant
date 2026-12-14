@@ -19,7 +19,7 @@ python musicai.py doctor       # everything "ok" except Live (not open yet)
 2. Settings → Link, Tempo & MIDI → Control Surface: choose **MusicAI**.
    Leave Input and Output on None.
 3. Live's status bar should say *MusicAI ready*.
-4. `python musicai.py doctor` should show `Live: connected` and `protocol: version 4`.
+4. `python musicai.py doctor` should show `Live: connected` and `protocol: version 5`.
 
 If it says "not reachable", restart Live. The script is only loaded at startup or
 when the control surface is chosen. `doctor` also prints the last MusicAI lines of
