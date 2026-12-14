@@ -395,9 +395,20 @@ class Generator:
             raise ValueError(f"style must be one of {sorted(STYLES)}")
         loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
         bars = max(4, min(32, int(math.ceil(loop_beats / 4))))
+        from continue_clip import pitched_role
+        chords = None
+        if pitched_role(info["notes"], info["length"]) == "chords":
+            # a chord clip: the new part follows these chords (looped), not a progression of its own
+            chords = loop_to(notes_to_score(info["notes"], bpm, 4), loop_beats, bars * 4)
+            chords.tracks[0].name = "Pad"
         source = loop_to(notes_to_score(info["notes"], bpm), loop_beats, bars * 4)
         energy = energy_per_bar(score_notes(source), bars)
-        if part == "bass":
+        if chords is not None:
+            energy = [1.0] * bars                  # no drums to read the energy from: keep everything open
+        if part == "bass" and chords is not None:
+            from techno_bass import bassline, follow_chords
+            score = follow_chords(bassline(style, str(key), bars, bpm, seed, scale), chords, str(key))
+        elif part == "bass":
             with self.lock:
                 tr, _ = generate_bass(self.bass_model(), source, style, str(key), scale,
                                       seed_bars=min(2, bars - 1), seed=seed)
@@ -406,7 +417,8 @@ class Generator:
             score.tracks.append(tr)
         elif part == "stab":
             from techno_stab import stab
-            chords = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
+            if chords is None:
+                chords = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
             score = stab(style, str(key), chords, bars, bpm, seed, scale, rest_bars=0)
         else:
             score = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
@@ -419,6 +431,7 @@ class Generator:
             dec = Decoder(live, base_dir=path.parent, strict=False, log=lambda *_: None)
             result = dec.run(ops)
         return {"file": str(path), "key": key, "scale": scale, "style": style, "bars": bars,
+                "follows": "the clip's chords" if chords is not None and part != "pad" else None,
                 "ableton": result[part], "warnings": dec.warnings, "script": L.to_text(ops)}
 
     def transpose(self, req: dict) -> dict:

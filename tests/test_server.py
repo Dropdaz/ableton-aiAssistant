@@ -213,3 +213,21 @@ def test_vary_a_chord_clip_uses_the_pitched_path(live_server):
     assert code == 400 and "drum clips" in body["error"]
     code, body = post(url + "/vary", {"track": 0, "clip": 0, "mode": "vary", "seed": 1})
     assert code == 200 and body["result"]["clip_kind"] == "drums"
+
+
+def test_bass_for_a_chord_clip_follows_its_chords(live_server):
+    from live_fakes import Clip
+    url, song = live_server
+    song.create_midi_track(-1)
+    # F minor, then Db major, two bars each
+    chords = [(p, 0.0, 8.0, 90.0, False) for p in (53, 56, 60)] + [(p, 8.0, 8.0, 90.0, False) for p in (49, 53, 56)]
+    song.tracks[1].clip_slots[0].clip = Clip(16.0, chords)
+    code, body = post(url + "/accompany", {"track": 1, "clip": 0, "part": "bass", "key": "F", "scale": "minor",
+                                           "style": "hypnotic", "seed": 2})
+    assert code == 200, body
+    assert body["result"]["follows"] == "the clip's chords"
+    from symusic import Score
+    notes = Score(body["result"]["file"]).tracks[0].notes
+    tpq = 480
+    second = [n.pitch % 12 for n in notes if 8 * tpq <= n.time < 16 * tpq]
+    assert second and sum(p == 1 for p in second) > len(second) / 2      # Db under the Db chord
