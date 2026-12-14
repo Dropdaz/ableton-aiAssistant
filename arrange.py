@@ -58,7 +58,7 @@ CHAINS = {
 KITS = {"hypnotic": "909 Core Kit", "hard_groove": "AG Techno Kit", "industrial": "Lo-Fi Tech Kit",
         "experimental": "Glas Kit"}
 # Parts kept from the rule-based arrangement in structure mode (the model plays the rest).
-LOCK = {"experimental": ("kick", "clap", "snare")}
+LOCK = {"experimental": ("kick", "clap", "snare", "hats")}   # keeps the polymetric hats
 
 
 def score_notes(score: Score) -> list[dict]:

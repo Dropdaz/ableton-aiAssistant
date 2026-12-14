@@ -139,7 +139,7 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 ---
 
 ## 2026-12-14 — Experimental style with the model
-- `arrange.py --style experimental --key D --seed 21` (model, structure mode with kick, clap and snare locked from the rules): 1314 drum hits in 136 s, bass 114 notes in 160 s. The kick stays broken (kick in 29 of 32 bars, 0 bars four-on-the-floor), so the locked parts survive. The model fills the rest with its own techno habits: closed hats 464, tambourine 364, open hats 95. The polymetric hat cycles of the rules are not locked, so the model replaces them with a more regular pattern.
+- `arrange.py --style experimental --key D --seed 21` (model, structure mode with kick, clap and snare locked from the rules): 1314 drum hits in 136 s, bass 114 notes in 160 s. The kick stays broken (kick in 29 of 32 bars, 0 bars four-on-the-floor), so the locked parts survive. The model fills the rest with its own techno habits: closed hats 464, tambourine 364, open hats 95. The polymetric hat cycles of the rules are not locked, so the model replaces them with a more regular pattern. Changed: experimental now also locks the hats (the model may not play them), so the polymeter survives and the model only adds percussion.
 - Next fine-tune: regenerate `data/raw/techno_synth` (it now includes experimental) before building the dataset, so the model learns the broken kicks and the polymeters too.
 
 ---
