@@ -216,7 +216,7 @@ python generate_techno.py --style hard_groove --bars 16 --num 2 --lock kick
 python generate_bass.py --drums generated/techno/hard_groove_137bpm_000.mid --style hard_groove --key A --seed-bars 4
 ```
 
-Fine-tuning runs on a GPU (Colab T4: `python finetune_amt.py --out-dir checkpoints/amt-techno`). When `checkpoints/amt-techno` exists, `generate_techno.py` and the server use it automatically.
+Fine-tuning runs on a GPU: open [notebooks/finetune_colab.ipynb](notebooks/finetune_colab.ipynb) in Colab (T4) and run all, or `python finetune_amt.py --out-dir checkpoints/amt-techno` on any GPU. When `checkpoints/amt-techno` exists, `generate_techno.py` and the server use it automatically.
 
 Ableton Live 12:
 
