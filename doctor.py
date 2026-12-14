@@ -113,8 +113,12 @@ def check_profiles():
     for name, how in (("automation_profile.json", "automation habits"), ("harmony.json", "chord habits"),
                       ("groove.json", "groove template")):
         p = ROOT / "generated" / name
-        out.append(_line(OK if p.exists() else WARN, how,
-                         str(p) if p.exists() else "none yet: python musicai.py personalize your.als"))
+        hint = "none yet: python musicai.py personalize your.als"
+        if name == "groove.json" and (ROOT / "generated" / "harmony.json").exists():
+            # personalize ran, but the drum clips were played freely (no grid to take a groove from)
+            hint = ("none (your drum clips look played freely, not on a grid): "
+                    "python musicai.py groove --als your.als --free, or skip it")
+        out.append(_line(OK if p.exists() else WARN, how, str(p) if p.exists() else hint))
     return out
 
 
