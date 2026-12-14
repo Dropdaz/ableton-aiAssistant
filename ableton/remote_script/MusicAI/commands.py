@@ -10,7 +10,7 @@ Safety rules (PROJECT_SPEC.md section 7):
 - validate every index and value and raise CommandError with a clear message.
 """
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 
 class CommandError(Exception):
@@ -134,20 +134,128 @@ def add_notes(song, track_index, clip_index, notes, **_):
     return {"added": len(checked)}
 
 
-def get_clip_notes(song, track_index, clip_index, **_):
-    """Read a MIDI clip (read-only): its notes in beats, length, loop and name."""
-    clip = _midi_clip(song, track_index, clip_index)
+def _read_notes(clip):
     length = float(clip.length)
     if hasattr(clip, "get_notes_extended"):
-        raw = clip.get_notes_extended(0, 128, 0.0, max(length, float(getattr(clip, "loop_end", length))))
+        end = max(length, float(getattr(clip, "loop_end", length)))
+        raw = clip.get_notes_extended(0, 128, 0.0, end)
         notes = [{"pitch": int(n.pitch), "start": float(n.start_time), "duration": float(n.duration),
                   "velocity": float(n.velocity), "mute": bool(n.mute)} for n in raw]
     else:  # fakes in tests: list of tuples
         notes = [{"pitch": p, "start": st, "duration": d, "velocity": v, "mute": m} for p, st, d, v, m in clip.notes]
-    track = _track(song, track_index)
+    return sorted(notes, key=lambda n: (n["start"], n["pitch"]))
+
+
+def _clip_info(clip):
+    length = float(clip.length)
     return {"name": clip.name, "length": length, "loop_start": float(getattr(clip, "loop_start", 0.0)),
-            "loop_end": float(getattr(clip, "loop_end", length)), "track_name": track.name,
-            "notes": sorted(notes, key=lambda n: (n["start"], n["pitch"]))}
+            "loop_end": float(getattr(clip, "loop_end", length)), "is_midi": bool(clip.is_midi_clip)}
+
+
+def get_clip_notes(song, track_index, clip_index, **_):
+    """Read a MIDI clip (read-only): its notes in beats, length, loop and name."""
+    clip = _midi_clip(song, track_index, clip_index)
+    info = _clip_info(clip)
+    info.update({"track_name": _track(song, track_index).name, "notes": _read_notes(clip)})
+    return info
+
+
+def _arrangement_clip(song, track_index, clip_index):
+    track = _track(song, track_index)
+    clips = list(getattr(track, "arrangement_clips", []))
+    if not isinstance(clip_index, int) or not 0 <= clip_index < len(clips):
+        raise CommandError("arrangement clip %r out of range (0..%d)" % (clip_index, len(clips) - 1))
+    clip = clips[clip_index]
+    if not clip.is_midi_clip:
+        raise CommandError("arrangement clip %d of track %d is not a MIDI clip" % (clip_index, track_index))
+    return clip
+
+
+def get_arrangement_clip_notes(song, track_index, clip_index, **_):
+    """Read a MIDI clip of the arrangement (read-only)."""
+    clip = _arrangement_clip(song, track_index, clip_index)
+    info = _clip_info(clip)
+    info.update({"start": float(getattr(clip, "start_time", 0.0)), "notes": _read_notes(clip)})
+    return info
+
+
+DEVICE_TYPES = {1: "instrument", 2: "audio_effect", 4: "midi_effect"}
+
+
+def _device(song, track_index, device_index):
+    devices = list(_track(song, track_index).devices)
+    if not isinstance(device_index, int) or not 0 <= device_index < len(devices):
+        raise CommandError("device_index %r out of range (0..%d)" % (device_index, len(devices) - 1))
+    return devices[device_index]
+
+
+def _device_info(index, d):
+    return {"index": index, "name": d.name, "class_name": d.class_name,
+            "type": DEVICE_TYPES.get(int(d.type), "other"),
+            "drum_rack": bool(getattr(d, "can_have_drum_pads", False)),
+            "rack": bool(getattr(d, "can_have_chains", False)),
+            "parameters": len(list(d.parameters))}
+
+
+def get_track_details(song, track_index, **_):
+    """Devices, session clips and arrangement clips of one track (read-only)."""
+    track = _track(song, track_index)
+    session = []
+    for j, s in enumerate(track.clip_slots):
+        if s.has_clip:
+            info = _clip_info(s.clip)
+            info["slot"] = j
+            session.append(info)
+    arrangement = []
+    for j, c in enumerate(getattr(track, "arrangement_clips", [])):
+        info = _clip_info(c)
+        info.update({"index": j, "start": float(getattr(c, "start_time", 0.0))})
+        arrangement.append(info)
+    return {"index": track_index, "name": track.name, "midi": bool(track.has_midi_input),
+            "devices": [_device_info(i, d) for i, d in enumerate(track.devices)],
+            "session_clips": session, "arrangement_clips": arrangement}
+
+
+def _param_info(index, p):
+    info = {"index": index, "name": p.name, "value": float(p.value), "min": float(p.min), "max": float(p.max),
+            "quantized": bool(p.is_quantized), "default": float(getattr(p, "default_value", p.min))}
+    if p.is_quantized:
+        info["items"] = [str(v) for v in getattr(p, "value_items", [])]
+    if hasattr(p, "str_for_value"):
+        try:
+            info["display"] = p.str_for_value(p.value)
+        except Exception:  # some parameters refuse it
+            pass
+    return info
+
+
+def get_device_parameters(song, track_index, device_index, **_):
+    """Every parameter of a device: name, value, range, default (read-only)."""
+    d = _device(song, track_index, device_index)
+    info = _device_info(device_index, d)
+    info["parameters"] = [_param_info(i, p) for i, p in enumerate(d.parameters)]
+    return info
+
+
+def _index_of(items, wanted):
+    for i, x in enumerate(items):
+        if x == wanted:
+            return i
+    return None
+
+
+def get_selection(song, **_):
+    """What the user has selected in Live: track, highlighted clip slot, scene."""
+    view = song.view
+    tracks = list(song.tracks)
+    track_index = _index_of(tracks, view.selected_track)
+    out = {"track_index": track_index, "track_name": view.selected_track.name if view.selected_track else None,
+           "scene_index": _index_of(list(song.scenes), view.selected_scene), "clip_index": None}
+    slot = getattr(view, "highlighted_clip_slot", None)
+    if slot is not None and track_index is not None:
+        out["clip_index"] = _index_of(list(tracks[track_index].clip_slots), slot)
+        out["has_clip"] = bool(slot.has_clip)
+    return out
 
 
 def fire_clip(song, track_index, clip_index, **_):
@@ -185,7 +293,9 @@ def load_drum_kit(song, track_index, name_contains="", **_):
 
 
 COMMANDS = {f.__name__: f for f in (ping, get_session, set_tempo, create_midi_track, first_empty_slot,
-                                    create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit)}
+                                    create_clip, add_notes, get_clip_notes, fire_clip, load_drum_kit,
+                                    get_arrangement_clip_notes, get_track_details, get_device_parameters,
+                                    get_selection)}
 
 # Commands that change the set (the rest only read it).
 WRITE_COMMANDS = {"set_tempo", "create_midi_track", "create_clip", "add_notes", "fire_clip", "load_drum_kit"}
