@@ -120,6 +120,12 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — Groove templates
+- `analysis/groove.py` learns a 16-step template (mean offset from the grid and relative velocity per 16th) from drum clips and applies it to generated drums (`--groove`, kick left on the grid). On the hard-groove arrangement it reads swing +0.094 of a 16th, in the range the rule generator used (0.08–0.22).
+- The author's own drums (Tmardocompai, 32 drum clips, 168 BPM) are played freely: only 3% of the notes fall within 7 ms of a 16th and 11% within 0.2 of a 16th (the best fitting grid is 32nds, 40%). A 16th template learned from that would be noise, so clips need half their notes within 0.2 of a step; `--free` overrides it. A better model of free playing (per-hit timing distributions) is future work.
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

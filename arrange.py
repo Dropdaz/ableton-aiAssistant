@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -180,9 +181,13 @@ def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_
 
 
 def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_only=False, scale=None,
-                      kit="", models=None, log=print, profile=None) -> dict:
-    """Generate the parts, write their MIDI files and the session script. Returns paths and info."""
+                      kit="", models=None, log=print, profile=None, groove=None) -> dict:
+    """Generate the parts, write their MIDI files and the session script. Returns paths and info.
+    groove: a template from analysis/groove.py applied to the drums (the kick stays on the grid)."""
     parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models)
+    if groove:
+        from analysis.groove import apply
+        apply(parts["drums"], groove, skip_pitches=(35, 36))
     scale = scale or STYLE_SCALE[style]
     out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
     out.mkdir(parents=True, exist_ok=True)
@@ -246,6 +251,8 @@ def main(argv=None):
     ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
     ap.add_argument("--profile", type=Path, default=None,
                     help="automation habits learned from your sets (python -m automation.learn your.als ...)")
+    ap.add_argument("--groove", type=Path, default=None,
+                    help="groove template for the drums (python -m analysis.groove --als your.als / --midi beat.mid)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/arrange"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set")
     ap.add_argument("--ableton-dry-run", action="store_true", help="print the Live calls instead")
@@ -267,7 +274,8 @@ def main(argv=None):
         return
 
     info = write_arrangement(args.style, args.key, args.bars, args.seed, args.out_dir, args.bpm,
-                             args.rules_only, args.scale, args.kit, profile=profile)
+                             args.rules_only, args.scale, args.kit, profile=profile,
+                             groove=json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None)
     print(f"wrote {info['script']} and {', '.join(info['files'].values())} (sections: {', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient

@@ -137,8 +137,12 @@ def render_full(song: dict, bpm: float) -> Score:
 
 
 def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
-               models=None, log=print, profile=None) -> dict:
+               models=None, log=print, profile=None, groove=None) -> dict:
     song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log)
+    if groove:
+        from analysis.groove import apply
+        for section in song.values():
+            apply(section["drums"], groove, skip_pitches=(35, 36))
     scale = scale or STYLE_SCALE[style]
     out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
     out.mkdir(parents=True, exist_ok=True)
@@ -172,6 +176,8 @@ def main(argv=None):
     ap.add_argument("--kit", default="", help="Drum Rack kit whose name contains this (default: one per style)")
     ap.add_argument("--profile", type=Path, default=None,
                     help="automation habits learned from your sets (python -m automation.learn your.als ...)")
+    ap.add_argument("--groove", type=Path, default=None,
+                    help="groove template for the drums (python -m analysis.groove --als your.als / --midi beat.mid)")
     ap.add_argument("--out-dir", type=Path, default=Path("generated/songs"))
     ap.add_argument("--ableton", action="store_true", help="build it in the open Live set (new scenes and tracks)")
     ap.add_argument("--ableton-dry-run", action="store_true")
@@ -180,8 +186,10 @@ def main(argv=None):
     if args.profile:
         from automation.learn import load
         profile = load(args.profile)
+    import json
+    groove = json.loads(args.groove.read_text(encoding="utf-8")) if args.groove else None
     info = write_song(args.style, args.key, args.seed, args.out_dir, args.bpm, args.rules_only, args.scale, args.kit,
-                      profile=profile)
+                      profile=profile, groove=groove)
     print(f"wrote {info['script']}: {info['bars']} bars at {info['bpm']} BPM ({', '.join(info['sections'])})")
     if args.ableton or args.ableton_dry_run:
         from ableton.client import AbletonClient
