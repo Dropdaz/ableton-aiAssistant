@@ -56,3 +56,18 @@ def test_song_forms():
 def test_song_in_the_timeline():
     r = parse_prompt("canción hipnótica en Fa menor en el arrangement")
     assert r["action"] == "song" and r["params"]["arrangement"] is True
+
+
+def test_everyday_spanish_and_english_phrasings():
+    from interface.prompt import parse_prompt as p
+    assert p("haz una variación del clip seleccionado")["params"]["mode"] == "vary"
+    assert p("mete un relleno al final")["params"]["mode"] == "fill"
+    assert p("ponle un bajo en Re")["params"] == {"track": None, "clip": None, "part": "bass", "key": "D",
+                                                  "scale": None, "style": None}
+    assert p("sube el tempo a 130") == {"action": "set_tempo", "params": {"bpm": 130.0}}
+    assert p("transpón la pista 2 clip 1 +5")["params"]["semitones"] == 5
+    assert p("continúa el clip 8 compases")["params"]["clip"] is None
+    assert p("crea una batería hipnótica de 16 compases")["params"] == {"style": "hypnotic", "bars": 16}
+    assert p("techno duro y rápido")["params"] == {"style": "industrial", "bpm": 145}
+    assert p("canción en fa sostenido menor")["params"] == {"key": "F#", "scale": "minor"}
+    assert p("F sharp minor track")["params"] == {"key": "F#", "scale": "minor"}

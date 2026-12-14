@@ -29,14 +29,24 @@ SOLFEGE = {"do": "C", "re": "D", "mi": "E", "fa": "F", "sol": "G", "la": "A", "s
 FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
 
 STYLE_WORDS = {
-    "hypnotic": ["hypnotic", "hipnotico", "hipnótico", "hypno", "deep", "profundo", "minimal", "dub"],
-    "hard_groove": ["hard groove", "hardgroove", "groove", "groovy", "percussive", "percusivo", "tribal",
-                    "bongo", "conga"],
-    "experimental": ["experimental", "idm", "broken", "roto", "glitch", "glitchy", "polyrhythmic",
-                     "polirritmico", "polirrítmico", "irregular", "abstract", "abstracto"],
-    "industrial": ["industrial", "dark", "oscuro", "distorted", "distorsionado", "noise", "ruido", "harsh",
-                   "metal", "metálico", "metalico", "rave"],
+    "hypnotic": ["hypnotic", "hipnotico", "hipnótico", "hipnótica", "hipnotica", "hypno", "deep", "profundo",
+                 "profunda", "minimal", "dub"],
+    "hard_groove": ["hard groove", "hardgroove", "groove", "groovy", "percussive", "percusivo", "percusiva",
+                    "tribal", "bongo", "conga"],
+    "experimental": ["experimental", "idm", "broken", "roto", "rota", "glitch", "glitchy", "polyrhythmic",
+                     "polirritmico", "polirrítmico", "polirrítmica", "irregular", "abstract", "abstracto",
+                     "abstracta"],
+    "industrial": ["industrial", "dark", "oscuro", "oscura", "distorted", "distorsionado", "distorsionada",
+                   "noise", "ruido", "harsh", "metal", "metálico", "metalico", "metálica", "rave", "duro", "dura",
+                   "hard techno", "hardtechno"],
 }
+FAST = ["fast", "rápido", "rapido", "rápida", "rapida", "uptempo"]
+SLOW = ["slow", "lento", "lenta", "downtempo"]
+# leading words that only say "do it": "hazme un", "pon una", "make me a" ...
+FILLER = re.compile(r"^(?:(?:please|por favor|hazme|haz|hacer|crea|créame|creame|crear|genera|genérame|generame|"
+                    r"generar|quiero|i want|make|make me|give me|dame|pon|ponle|ponme|mete|métele|metele|añade|"
+                    r"añádele|anade|add|create|generate|can you|puedes)\s+)+(?:(?:un|una|el|la|los|las|a|an|the|"
+                    r"me|le|otro|otra|another)\s+)*")
 SCALE_WORDS = {
     "minor": ["minor", "menor", "aeolian", "eolio", "m"],
     "dorian": ["dorian", "dorico", "dórico"],
@@ -44,7 +54,7 @@ SCALE_WORDS = {
 }
 WILD = ["wild", "salvaje", "loco", "crazy", "chaotic", "caótico", "caotico", "weird", "raro"]
 STEADY = ["steady", "estable", "tight", "simple", "straight", "recto", "sobrio", "minimal"]
-LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "orgánico", "organico"]
+LOOSE = ["loose", "suelto", "swing", "swingy", "shuffled", "human", "humano", "shuffle", "organic", "orgánico", "organico"]
 QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]
 DRUMS_WORDS = ["drums", "drum", "batería", "bateria", "beat", "ritmo", "percussion", "percusión"]
 TRACK_WORDS = ["track", "tema", "full", "completo", "arrange", "arreglo"]
@@ -75,6 +85,10 @@ def parse_key(text: str):
                r"(do|re|mi|fa|sol|la|si|[A-Ga-g])([#b]?)(?![a-z])(m\b)?(?:\s+(\w+))?")
     m = re.search(pattern, text, flags=re.IGNORECASE)
     if not m:
+        m = re.search(r"(?<![\w#])([A-G][#b]?)\s+(minor|dorian|phrygian|menor|dórico|dorico|frigio)\b", text)
+        if m:                                               # "F# minor track", no "in"
+            word = m.group(2).lower()
+            return _tonic(m.group(1)), next(s for s, ws in SCALE_WORDS.items() if word in ws)
         m = re.search(r"\b([A-G][#b]?)(m)\b", text)        # "F#m", "Am"
         if not m:
             return None, None
@@ -108,7 +122,8 @@ def _tonic(name: str) -> str:
 
 def _int_after(text, words, lo, hi):
     for w in words:
-        m = re.search(rf"\b{w}\s*(-?\d+)", text)
+        # "clip 8 compases" is a length, not clip 8
+        m = re.search(rf"\b{w}\s*(-?\d+)(?!\d)(?!\s*(?:bars?|compases|compás|compas)\b)", text)
         if m:
             v = int(m.group(1))
             if not lo <= v <= hi:
@@ -140,15 +155,21 @@ def _bpm(text):
 def parse_prompt(text: str) -> dict:
     """-> {"action": name, "params": {...}}"""
     raw = text.strip()
+    # "fa sostenido" -> "fa#", "si bemol" -> "sib", "F sharp" -> "F#"
+    raw = re.sub(r"\s+(?:sostenido|sharp)\b", "#", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\s+(?:bemol|flat)\b", "b", raw, flags=re.IGNORECASE)
     t = raw.lower()
     if not t:
         raise PromptError("empty prompt")
+    t = FILLER.sub("", t) or t
     first = t.split()[0]
 
     if first in ("analyze", "analyse", "analiza", "analizar", "analysis", "análisis"):
         return {"action": "analyze", "params": {}}
-    if first == "tempo" and re.fullmatch(r"tempo\s+\d+(\.\d+)?", t):
-        bpm = float(t.split()[1])
+    m = re.fullmatch(r"(?:(?:sube|baja|cambia|set|change|put)\s+)?(?:el\s+|the\s+)?tempo\s+(?:a\s+|to\s+|at\s+)?"
+                     r"(\d+(?:\.\d+)?)(?:\s*bpm)?", t)
+    if m:
+        bpm = float(m.group(1))
         if not 20 <= bpm <= 999:
             raise PromptError("tempo must be between 20 and 999")
         return {"action": "set_tempo", "params": {"bpm": bpm}}
@@ -168,7 +189,8 @@ def parse_prompt(text: str) -> dict:
         return {"action": "vary", "params": {**_track_clip(t[:m.start()] + " " + t[m.end():]), "mode": "infill",
                                              "start_bar": int(m.group(1)), "end_bar": int(m.group(2)),
                                              "lock_kick": _has(t, ["kick", "bombo"])}}
-    if first in ("transpose", "transpone", "transponer", "transporta"):
+    if first in ("transpose", "transpone", "transponer", "transporta", "transpón", "transpon", "transponlo",
+                 "transpónlo"):
         m = re.search(r"([+-]\d+)\s*(?:semitones?|semitonos?|st)?\s*$", t)
         if not m:
             raise PromptError("transpose needs an amount like +3 or -2 at the end")
@@ -197,6 +219,10 @@ def parse_prompt(text: str) -> dict:
         params["scale"] = scale
     if (bpm := _bpm(t)) is not None:
         params["bpm"] = bpm
+    elif _has(t, FAST):
+        params["bpm"] = 145
+    elif _has(t, SLOW):
+        params["bpm"] = 124
     if (bars := _bars(t)) is not None:
         params["bars"] = bars
     if _has(t, WILD):
