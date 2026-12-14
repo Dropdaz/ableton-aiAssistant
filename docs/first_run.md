@@ -101,6 +101,20 @@ Select a clip in Session View and use the *Selected clip* tab: vary,
 continue, fill, infill, bass, pad, stabs, transpose. The result always goes to a new
 clip or a new track.
 
+Try it on one of your own clips (on a copy of the set, to be safe):
+
+- a **drum clip**: *vary*, *fill*, *infill bars 2-3*, and *bass* (the model plays
+  around your drums);
+- a **chord clip** (e.g. Strum or Coffee Leaf in Tmardocompai): *vary* or
+  *continue* (the base model, with the clip's own notes), and *bass* or *stabs*,
+  which follow the clip's chords.
+
+Without Live, the same on a clip of a saved set:
+
+```
+python musicai.py accompany --als "..\Tmardocompai Project\Tmardocompai.als" --track Strum --part bass --style hypnotic
+```
+
 ## If something fails
 
 - `python musicai.py doctor` shows the Live log lines.
