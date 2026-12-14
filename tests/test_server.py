@@ -150,3 +150,24 @@ def test_audio_preview_served_only_from_generated(live_server, tmp_path_factory)
             assert False, bad
         except urllib.error.HTTPError as e:
             assert e.code == 404
+
+
+def test_generation_survives_live_being_closed(server, monkeypatch):
+    from ableton.client import LiveError
+
+    def closed(req):
+        raise LiveError("Cannot reach Ableton")
+    monkeypatch.setattr(_Gen, "client", staticmethod(closed))
+    code, body = post(server + "/song", {"style": "hypnotic", "key": "A", "rules_only": True, "seed": 4, "ableton": True})
+    assert code == 200, body
+    assert "Cannot reach" in body["result"]["ableton_error"] and Path(body["result"]["script"]).exists()
+
+
+def test_page_script_has_no_raw_newlines_in_strings():
+    """A string literal broken over two lines kills every button of the page."""
+    import re
+    html = (Path(__file__).resolve().parent.parent / "server" / "index.html").read_text(encoding="utf-8")
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    for line in script.splitlines():
+        code = re.sub(r"`[^`]*`|'[^']*'", "", line)            # template and single-quoted literals
+        assert code.count('"') % 2 == 0, line

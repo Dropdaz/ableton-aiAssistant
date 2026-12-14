@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "data"))
 
 from generate_bass import BASE_MODEL, generate_bass  # noqa: E402
+from ableton.client import LiveError  # noqa: E402
 from generate_techno import DEFAULT_MODEL, STYLES, generate  # noqa: E402
 from symusic import Score, Tempo  # noqa: E402
 from model.amt import load_model  # noqa: E402
@@ -85,6 +86,15 @@ class Generator:
             return None
         from automation.learn import load
         return load(self.PROFILE)
+
+    def _to_live(self, req: dict, info: dict, send) -> None:
+        """Send freshly generated material to Live. Its files are already written, so when Live
+        cannot be reached the result is still returned, with the reason in info["ableton_error"]."""
+        try:
+            with self.client(req) as live:
+                info["ableton"] = send(live)
+        except LiveError as e:
+            info["ableton_error"] = f"{e} (the MIDI files and the session script are saved; send them later)"
 
     def bass_model(self):
         """The pretrained model plays bass (the drum fine-tune never saw any); loaded on first use."""
@@ -133,12 +143,13 @@ class Generator:
             info["bass"] = {**binfo, "file": str(bass_path)}
         if req.get("ableton") or req.get("dry_run"):
             from ableton.client import send_midi_file
-            with self.client(req) as live:
-                info["ableton"] = send_midi_file(live, path, track_name=f"AI {style} {info['bpm']}",
-                                                 drum_kit=req.get("drum_kit"),
-                                                 set_tempo=bool(req.get("set_tempo", False)))
+            def send(live):
+                r = send_midi_file(live, path, track_name=f"AI {style} {info['bpm']}", drum_kit=req.get("drum_kit"),
+                                   set_tempo=bool(req.get("set_tempo", False)))
                 if bass_path:
                     info["ableton_bass"] = send_midi_file(live, bass_path, track_name=f"AI bass {req['bass_key']}")
+                return r
+            self._to_live(req, info, send)
         return info
 
     # ------------------------------------------------------------ full track
@@ -165,8 +176,7 @@ class Generator:
                                      str(req.get("kit") or ""), models, log=lambda *_: None,
                                      profile=self.profile(req))
         if req.get("ableton") or req.get("dry_run"):
-            with self.client(req) as live:
-                info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
+            self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "bars": bars, "seed": seed})
         return info
 
@@ -194,8 +204,7 @@ class Generator:
                               str(req.get("kit") or ""), models, log=lambda *_: None,
                               profile=self.profile(req))
         if req.get("ableton") or req.get("dry_run"):
-            with self.client(req) as live:
-                info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
+            self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "seed": seed})
         return info
 

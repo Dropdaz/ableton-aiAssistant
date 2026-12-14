@@ -186,6 +186,8 @@
       const r = j.result;
       const text = r.text || (r.result && r.result.text);
       $("out").textContent = text ? text : JSON.stringify(r, null, 1);
+      const liveErr = r.ableton_error || (r.result && r.result.ableton_error);
+      if (liveErr) $("out").textContent = "Not sent to Live: " + liveErr + "\n\n" + $("out").textContent;
       const preview = r.preview || (r.result && r.result.preview);
       $("player").innerHTML = "";
       if (preview) {
