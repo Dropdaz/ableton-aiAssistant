@@ -155,6 +155,7 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ## 2026-12-14 — Varying pitched clips with the base model
 - `continue_pitched` on clips of the author's set (read only, 168 BPM, first 16 beats, vary, seed 1): Strum (chords, 42 notes) → 13 notes; Coffee Leaf (chords, 20) → 9; Rose Bass (lead, 23) → 20. 2-3 s each on CPU. Every generated pitch class is one the clip already uses. Chord clips come out sparser than the original (fewer, longer chords); to watch in listening tests.
+- Density over 3 seeds: Strum (5-voice chords + a melody, 42 notes) → 13-18 notes whatever the instrument program (keys 4, piano 0, strings 48, pad 89); Coffee Leaf (20) → 9-53. The model voices chords with 2-3 notes. Polyphony is now detected by overlapping notes (strummed chords never start together), not by shared onsets.
 
 ---
 

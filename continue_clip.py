@@ -136,7 +136,9 @@ def continue_pitched(model, loop: Score, loop_beats: float, mode: str, bars: int
     pcs = {n.pitch % 12 for n in src.notes}
     lo, hi = min(n.pitch for n in src.notes) - 7, max(n.pitch for n in src.notes) + 7
     allowed = tuple(p for p in range(max(0, lo), min(127, hi) + 1) if p % 12 in pcs)
-    polyphonic = len({n.time for n in src.notes}) < len(src.notes)
+    # polyphonic when notes overlap (strummed chords never start together)
+    ordered = sorted(src.notes, key=lambda n: n.time)
+    polyphonic = any(b.time < a.time + a.duration - TPQ // 16 for a, b in zip(ordered, ordered[1:]))
     cfg = SamplingConfig(top_p=top_p, temperature=temperature, instrument=program, allowed_pitches=allowed,
                          min_gap=0 if polyphonic else round(TIME_RESOLUTION * sec_per_beat / 8))
     result = continue_events(model, events, prompt_beats * sec_per_beat, (prompt_beats + out_beats) * sec_per_beat,
