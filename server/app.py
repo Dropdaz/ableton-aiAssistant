@@ -247,7 +247,6 @@ class Generator:
     def song(self, req: dict) -> dict:
         """A whole track as new scenes (build_song.py)."""
         req = self._match(req)
-        from arrange import send_arrangement
         from build_song import write_song
         from techno_bass import parse_key
         style = req.get("style", "hypnotic")

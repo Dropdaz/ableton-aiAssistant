@@ -4,7 +4,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "data"))
 
 from analysis.harmony import habits, progression, split_chord  # noqa: E402
-from analysis.notes import chords_per_bar  # noqa: E402
 from techno_bass import SCALES  # noqa: E402
 from techno_pad import pad  # noqa: E402
 
