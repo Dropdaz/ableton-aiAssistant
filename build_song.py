@@ -279,14 +279,23 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
     style, key, scale, bpm, seed, form = m.groups()
     bpm, seed, form = int(bpm), int(seed), form or "classic"
     SECTIONS = sections(form)
+    kinds = {n: k for n, _, _, _, k in FORMS[form]}
+    first_groove = next(n for n, k in kinds.items() if k == "groove")
     song, files, all_drums, offset = {}, {}, [], 0.0
-    for name, bars in SECTIONS:
+    for i, (name, bars) in enumerate(SECTIONS):
         song[name], files[name] = {}, {}
         for part in PARTS:
             path = folder / f"{name.replace(' ', '_')}_{part}.mid"
             if path.exists():
                 song[name][part] = Score(str(path))
                 files[name][part] = path.name
+        if kinds[name] == "groove" and "stab" not in song[name] and "pad" in song[name]:
+            # songs made before the stab part: add it from the section's pad
+            s = stab(style, key, song[name]["pad"], bars, bpm, seed + i + 7, scale,
+                     rest_bars=8 if name == first_groove else 0)
+            path = folder / f"{name.replace(' ', '_')}_stab.mid"
+            s.dump_midi(path)
+            song[name]["stab"], files[name]["stab"] = s, path.name
         if groove:
             from analysis.groove import apply
             apply(song[name]["drums"], groove, skip_pitches=(35, 36))

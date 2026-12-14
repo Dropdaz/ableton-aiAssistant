@@ -104,3 +104,14 @@ def test_arrangement_clip_refuses_overlap_and_foreign_tracks(song):  # noqa: F81
     with pytest.raises(commands.CommandError, match="overlap"):
         commands.create_arrangement_clip(song, t, 8, 16)
     assert commands.create_arrangement_clip(song, t, 16, 16)["clip_index"] == 1
+
+
+def test_resong_adds_stabs_to_older_songs(tmp_path):
+    from build_song import resong
+    info = write_song("hypnotic", "F", 4, tmp_path, rules_only=True, log=lambda *_: None)
+    folder = Path(info["dir"])
+    for f in folder.glob("*_stab.mid"):
+        f.unlink()                                       # as a song made before the stab part
+    script = resong(folder).read_text(encoding="utf-8")
+    assert sorted(f.name for f in folder.glob("*_stab.mid")) == ["groove_A_stab.mid", "groove_B_stab.mid"]
+    assert "TRACK stab" in script
