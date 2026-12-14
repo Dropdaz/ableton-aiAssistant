@@ -98,6 +98,15 @@ One entry per experiment: date, what changed, configuration, results (loss) and 
 
 ---
 
+## 2026-12-14 — Phases 4 to 8 (first versions, rules + models, not yet tested inside Live)
+- **Set analysis on real sets:** the `.als` parser read two of the author's Live 12.1 sets completely. Key detection on the bigger one: C# minor (confidence 0.74, margin 0.19), consistent with the chord progression it finds (F#m7, C#m7, E, C#sus2). Bugs found while testing: drum racks counted in the key (now excluded by role), a swing estimate inflated by notes played slightly early (now measured as the phase inside the 8th note), a 1-bar GM drum loop without a Drum Rack classified as bass (now recognised by its kick + hat/snare signature).
+- **Energy for automation:** the first version (density only) never saw a breakdown in the rule-based arrangements, because hats and percussion keep playing when the kick stops. Energy is now half "kick present" and half density, so a kick-less bar is at most 0.5; filters close and the reverb opens there.
+- **Session language round trip:** every generated script parses back to the same statements. `#` only starts a comment after a space, since `F#2` is a pitch.
+- **Decoder robustness:** with real sets some targets may not exist (no return track for `send a`, a device not installed, a parameter name not in the dictionary). In non-strict mode (used by `arrange.py` and the server) those statements are skipped with a warning instead of aborting the whole build.
+- **Open questions for listening:** how the pad voicings and the automation depths sound in each style; whether Wavetable/Operator default patches are a good enough starting point for the bass (likely not: presets or parameter settings will be needed after `dump_devices.py`).
+
+---
+
 <!-- Template
 ## YYYY-MM-DD — short title
 - **Change:**

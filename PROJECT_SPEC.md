@@ -227,6 +227,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** `analyze` produces a correct report on a real set of the author's, validated by hand.
 
+**Status (2026-12-14):** built. `analyze.py` (`--live`, `--als`, `--midi`), `analysis/` (Krumhansl key with modal flavour, chords per bar, roles, rhythm and swing, devices, automation). The `.als` parser was checked on two of the author's sets (Live 12.1, schema 12.0_12120): tempo, 19 tracks, devices inside racks, session/arrangement clips and automation targets all read correctly; the detected key of one (C# minor, chords F#m7 / C#m7 / E) matches its harmony. Pending: validation by the author; Live reading tested only against a fake object model.
+
 ### Phase 5 — Native instruments and devices
 **Focus:** basic sound design.
 - Load native devices by name (Wavetable, Operator, Drift (check it exists in 12.2 Suite), Simpler, Drum Rack; effects: Auto Filter, EQ Eight, Compressor, Reverb, Echo, Saturator, Utility). For the organic sound goal (section 1), add Meld, Granulator III, Corpus, Spectral Resonator, Roar and Hybrid Reverb, checking first that they are installed.
@@ -234,6 +236,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 - Extend the session language with `TRACK`/`DEVICE`.
 
 **Acceptance:** the model/decoder creates a track with the chosen device and notes inside it.
+
+**Status (2026-12-14):** built. Remote Script protocol 3 (`load_device`, `set_device_parameter`, `add_automation`, `delete_device`/`delete_track` only on tracks MusicAI created in the current session), `session/devices.py` (device dictionary with candidate parameter names and fuzzy fallback), `session/language.py` + `session/decoder.py` (session language), `run_session.py`, `dump_devices.py`. Parameter names in the dictionary are from documentation and must be confirmed with `dump_devices.py` inside Live 12.2.
 
 ### Phase 6 — Generative editing of existing material
 **Focus:** condition the model on the user's content.
@@ -243,6 +247,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** on a real clip, generates a continuation or variation coherent in key and rhythm.
 
+**Status (2026-12-14):** continue and vary (drum clips), accompany (bass with the model, pad with rules, in the set's detected key), transpose into a new clip: in `continue_clip.py` and the server (`/vary`, `/accompany`, `/transpose`). No dedicated training for these tasks yet (the pretrained model's anticipation covers continuation and accompaniment). Infilling pending.
+
 ### Phase 7 — Automation and effects
 **Focus:** generate musically meaningful automation curves.
 - Data: synthetic + MIDI CC + the author's `.als` files.
@@ -250,6 +256,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 - Write envelopes into clips via the API.
 
 **Acceptance:** generates filter/reverb/volume sweeps coherent with the music, written as real clip automation.
+
+**Status (2026-12-14):** built with rules, not learned: `automation/curves.py` (organic movement, structure-aware lanes driven by per-bar drum energy), `data/techno_pad.py`, and `arrange.py`, which builds drums + bass + pad with native device chains and their automation as a session script. Learning automation from the author's `.als` envelopes (the parser already extracts them) is the next step once there is listening feedback.
 
 ### Phase 8 — Interface and language
 **Focus:** user experience.
@@ -261,6 +269,8 @@ Each phase ends with something that works and can be tested. Do not move to the 
 - **8f. (Optional) Max for Live device** (Suite is available) as a thin layer calling the local server.
 
 **Acceptance:** the full workflow can be used from the web app without touching the terminal.
+
+**Status (2026-12-14):** 8a, 8b, 8c and 8d built (web page with text prompts, full track, drums, selected-clip actions, analysis; English/Spanish commands and keyword prompts in `interface/prompt.py`). 8e and 8f (optional) not started.
 
 ---
 

@@ -44,7 +44,7 @@ The goal is the most capable tool possible on a ~€0 budget:
    Open Ableton set
 ```
 
-The model and the logic live in a local server. Interfaces are thin, interchangeable clients. Today only the data, model, training and generation parts exist; the server, the Ableton bridge and the interfaces are planned.
+The model and the logic live in a local server. Interfaces are thin, interchangeable clients. Every part of the diagram exists; the parts that run inside Live have only been tested against a fake Live object model so far (see the roadmap).
 
 ## Roadmap
 
@@ -53,11 +53,11 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 | 1. Data and tokenization | Dataset, tokenizer, round trip MIDI → tokens → MIDI | **Done** (2026-12-11) |
 | 2. Model | Pretrained base model fine-tuned on drums + techno; baseline hand-written Transformer | **Done** (2026-12-13), improving |
 | 3. Ableton bridge (writing) | Remote Script + client: generations appear as new clips in the open set | **Built**, waiting for the first test inside Live |
-| 4. Reading and analyzing the set | Live + offline (`.als`) reading; key, chords, density, devices | Planned |
-| 5. Native instruments and devices | Load native devices, parameter dump, device dictionary | Planned |
-| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | Planned |
-| 7. Automation and effects | Musically meaningful automation curves written into clips | Planned |
-| 8. Interface and language | Full CLI, local web app, grammar commands, optional Max for Live device | Planned |
+| 4. Reading and analyzing the set | Live + offline (`.als`) reading; key, chords, density, devices | **Built** (2026-12-14); `.als` reading checked on real Live 12.1 sets |
+| 5. Native instruments and devices | Load native devices, parameter dump, device dictionary | **Built**, parameter names to confirm with `dump_devices.py` in Live |
+| 6. Generative editing | Continue, vary, infill and accompany existing clips (always into new clips) | **Built**: continue, vary, accompany (bass, pad), transpose. Infill pending |
+| 7. Automation and effects | Musically meaningful automation curves written into clips | **Built**, needs listening in Live |
+| 8. Interface and language | Full CLI, local web app, grammar commands, optional Max for Live device | **Built** except the optional Max for Live device |
 
 ### Phase 1 — done
 
@@ -85,6 +85,39 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 - **Continue or vary your clips** ([continue_clip.py](continue_clip.py)): reads a drum clip from the open set (read-only), and the model continues it or plays a variation of the loop into a new clip (first step of phase 6).
 - **Local server** ([server/app.py](server/app.py)): keeps the model loaded and serves a small web page at `http://127.0.0.1:8765`.
 
+### Phase 4 — built
+
+- **Offline reading** ([analysis/als_parser.py](analysis/als_parser.py)): `.als` sets (gzip XML) → tempo, tracks, devices (including the ones inside racks), MIDI clips with notes (session and arrangement) and automation envelopes with the device and parameter they move. Checked on two real sets saved by Live 12.1.
+- **Live reading**: new read-only Remote Script commands (`get_track_details`, `get_device_parameters`, `get_arrangement_clip_notes`, `get_selection`) and [analysis/live_reader.py](analysis/live_reader.py).
+- **Analysis** ([analysis/key_detection.py](analysis/key_detection.py), [analysis/notes.py](analysis/notes.py), [analysis/report.py](analysis/report.py)): Krumhansl-Schmuckler key detection with modal flavour (aeolian, dorian, phrygian), chords per bar, role of each track (drums, bass, chords, lead), density, range, polyphony, grid alignment and swing, four-on-the-floor, and a suggested key for the bass generator.
+- `python analyze.py --live`, `--als path.als` or `--midi file.mid` prints the report (and `--json` saves it).
+
+### Phase 5 — built
+
+- **Devices**: `load_device` loads any native device or preset from Live's browser at the end of a track; `set_device_parameter` and `add_automation` (clip envelopes) change it. These write commands only work on tracks MusicAI created in the current Live session, so your own tracks cannot be changed by mistake.
+- **Device dictionary** ([session/devices.py](session/devices.py)): short control names (`cutoff`, `resonance`, `mix`, `drive`, `position`, `decay`...) mapped to each device's real parameter names, with a fuzzy fallback. [dump_devices.py](dump_devices.py) loads every device on a temporary track, writes all their parameters to JSON and reports which controls do not resolve yet.
+- **Session language** ([session/language.py](session/language.py), [session/decoder.py](session/decoder.py)): a small text format (`TRACK`, `DEVICE`, `KIT`, `SET`, `CLIP`, `NOTE`, `NOTES`, `AUTOMATE`, `FIRE`, `TEMPO`) that generators write and a deterministic decoder sends to Live. `python run_session.py script.txt [--dry-run]`.
+
+### Phase 6 — built
+
+- Continue or vary a clip of the open set (`continue_clip.py`, or the web page on the selected clip).
+- **Accompany**: a bassline (model, locked to the clip's drums) or an organic pad, in the set's detected key, on a new track with its devices and automation.
+- **Transpose** a clip into a new clip.
+- Pending: infilling (regenerating bars in the middle of a clip).
+
+### Phase 7 — built
+
+- **Automation curves** ([automation/curves.py](automation/curves.py)): ramps, LFOs, smoothed noise and *organic* movement (slow sines of incommensurate periods plus noise, so nothing repeats bar after bar), simplified to a few points.
+- **Structure-aware lanes**: the energy of each bar is read from the drums (kick present, density). Filters open over each 8-bar phrase and close in breakdowns, reverb swells into drops, drive pushes at phrase ends, and the wavetable position drifts slowly (stepped for industrial).
+- **Pads and drones** ([data/techno_pad.py](data/techno_pad.py)): scale chords with staggered, breathing voices and a long drone, the enveloping layer under the groove.
+- **Full track** ([arrange.py](arrange.py)): drums (fine-tuned model, structure mode) + bass (model) + pad, each on a new track with a native device chain per style (e.g. industrial bass: Wavetable → Roar → Auto Filter; hypnotic pad: Wavetable → Auto Filter → Hybrid Reverb → Utility) and its automation. Writes the MIDI files and a session script; `--ableton` builds it in the open set, `--rules-only` skips the models (seconds).
+
+### Phase 8 — built
+
+- **Web app** at `http://127.0.0.1:8765` ([server/index.html](server/index.html)): text prompts, full track, drums, actions on the clip selected in Live, set analysis, and a live connection status.
+- **Text commands and keyword prompts** ([interface/prompt.py](interface/prompt.py)), in English or Spanish: *“dark hypnotic track in F minor, 128 bpm”*, *“tema industrial oscuro en Mi frigio a 140”*, *“bajo en La para la pista 2”*, *“transpose track 1 clip 0 +3”*, *“analyze”*.
+- Not done: the optional Max for Live device and the optional text encoder (8e).
+
 ## Repository layout
 
 ```
@@ -107,7 +140,16 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── generate_bass.py         drums + key → bassline locked to them
 ├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
+├── arrange.py               full track: drums + bass + pad, devices and automation
+├── analyze.py               set report from Live, a .als file or a MIDI file
+├── run_session.py           send a session-language script to Live
+├── dump_devices.py          dump native device parameters, check the dictionary
 ├── train.py, generate.py    baseline training and generation
+├── data/techno_pad.py       rule-based pads and drones
+├── analysis/                key detection, clip statistics, .als parser, Live reader, report
+├── automation/curves.py     automation shapes and structure-aware lanes
+├── session/                 session language, decoder, device dictionary
+├── interface/prompt.py      text commands and keyword prompts (English / Spanish)
 ├── ableton/
 │   ├── remote_script/MusicAI   runs inside Live
 │   ├── client.py, dev_console.py, install.py
@@ -115,8 +157,6 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── tests/                   pytest tests
 └── experiments/LOG.md       experiment log
 ```
-
-Planned: `session/` (session language), `analysis/` (key, chords, `.als` parser), `notebooks/` (Colab launcher).
 
 ## Quickstart (Windows)
 
@@ -169,6 +209,9 @@ python generate_techno.py --style hypnotic --bars 16 --ableton --drum-kit 909
 python continue_clip.py --track 2 --clip 0 --mode vary --lock-kick   # variation of one of your clips, into a new clip
 python -m server.app             # or use the web page at http://127.0.0.1:8765
 python -m ableton.dev_console    # send raw commands by hand
+python analyze.py --live         # report of the open set (or --als "path\to\set.als")
+python arrange.py --style industrial --key E --ableton --kit 909   # full track with devices and automation
+python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```
 
 Baseline model training and generation on CPU:
