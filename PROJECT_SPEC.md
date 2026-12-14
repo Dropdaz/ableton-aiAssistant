@@ -270,7 +270,7 @@ Each phase ends with something that works and can be tested. Do not move to the 
 
 **Acceptance:** the full workflow can be used from the web app without touching the terminal.
 
-**Status (2026-12-14):** 8a, 8b, 8c and 8d built (web page with text prompts, full track, drums, selected-clip actions, analysis; English/Spanish commands and keyword prompts in `interface/prompt.py`). 8e and 8f (optional) not started.
+**Status (2026-12-14):** 8a, 8b, 8c and 8d built (web page with text prompts, full track, drums, selected-clip actions, analysis; English/Spanish commands and keyword prompts in `interface/prompt.py`). 8a also has a single entry point, `musicai.py` (subcommands and `say "..."`). 8f: a Max for Live bridge (`m4l/`: a Node for Max script, tested against the server, and a patch not yet opened in Max). 8e (text encoder) not started: keyword prompts cover the vocabulary so far.
 
 ---
 

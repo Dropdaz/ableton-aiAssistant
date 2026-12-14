@@ -142,6 +142,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
 ├── arrange.py               full track: drums + bass + pad, devices and automation
+├── m4l/                     optional Max for Live device: prompts from inside Live (see m4l/README.md)
 ├── musicai.py              single entry point: subcommands and `say "..."`
 ├── build_song.py            whole song as scenes: intro, groove A, breakdown, groove B, outro
 ├── analyze.py               set report from Live, a .als file or a MIDI file
