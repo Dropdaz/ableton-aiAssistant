@@ -342,9 +342,11 @@ def load_drum_kit(song, track_index, name_contains="", **_):
     while stack and visited < 2000:
         item = stack.pop(0)
         visited += 1
-        # a kit preset, not the empty "Drum Rack" device listed next to the kits
-        is_kit = (".adg" in item.name.lower() or ".adg" in str(getattr(item, "uri", "")).lower()
-                  or not getattr(item, "is_device", False))
+        # a kit preset: not the empty "Drum Rack" device listed next to the kits, not a one-shot sample
+        low = item.name.lower()
+        is_sample = low.endswith((".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg"))
+        is_kit = not is_sample and (".adg" in low or ".adg" in str(getattr(item, "uri", "")).lower()
+                                    or not getattr(item, "is_device", False))
         if item.is_loadable and is_kit and wanted in item.name.lower():
             song.view.selected_track = track
             browser.load_item(item)
