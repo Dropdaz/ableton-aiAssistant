@@ -68,6 +68,12 @@ FORM_WORDS = {
     "extended": ["extended", "extendida", "extendido", "larga", "largo", "long version", "versión larga",
                  "version larga", "peak"],
 }
+PART_WORDS = {
+    "drums": ["drums", "drum", "batería", "bateria", "beat", "percusión", "percusion", "percussion"],
+    "bass": ["bass", "bajo", "bassline"],
+    "pad": ["pad", "pads", "colchón", "colchon", "drone"],
+    "stab": ["stab", "stabs", "acordes", "chords", "arpegio", "arpegios", "arp", "arpeggio"],
+}
 SONG_WORDS = ["song", "canción", "cancion", "tema entero", "estructura", "structure", "scenes", "escenas",
               "secciones", "sections", "with intro", "con intro"]
 
@@ -150,6 +156,23 @@ def _bpm(text):
         if not 60 <= v <= 200:
             raise PromptError(f"tempo {v:g} out of range (60..200)")
         return int(round(v))
+    return None
+
+
+def _parts(t: str) -> list | None:
+    """"sin pad", "without stabs", "no bass" leave parts out; "solo batería y bajo", "only drums and pad" keep
+    just those. None: all parts."""
+    names = list(PART_WORDS)
+    m = re.search(r"\b(?:solo|sólo|only|just|únicamente|unicamente)\s+(.+)", t)
+    if m:
+        keep = [p for p, words in PART_WORDS.items() if _has(m.group(1), words)]
+        if len(keep) >= 2 or (keep and keep != ["drums"]):
+            return keep
+    out = []
+    for m in re.finditer(r"\b(?:sin|without|no)\s+(?:el\s+|la\s+|los\s+|las\s+|the\s+|any\s+)?([\wáéíóú]+)", t):
+        out += [p for p, words in PART_WORDS.items() if m.group(1) in words]
+    if out:
+        return [p for p in names if p not in out]
     return None
 
 
@@ -239,6 +262,8 @@ def parse_prompt(text: str) -> dict:
         params["quantize"] = 1.0
     if m := re.search(r"\bseed\s+(\d+)", t):
         params["seed"] = int(m.group(1))
+    if parts := _parts(t):
+        params["parts"] = parts
     form = next((f for f, words in FORM_WORDS.items() if _has(t, words)), None)
     timeline = _has(t, TIMELINE_WORDS)
     if _has(t, MATCH_WORDS):

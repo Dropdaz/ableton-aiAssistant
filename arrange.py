@@ -85,7 +85,7 @@ def _single_track(track, bpm, tpq=480) -> Score:
 
 
 def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, scale=None, models=None,
-               harmony=None, follow=True):
+               harmony=None, follow=True, need=PARTS):
     """Drums, bass and pad scores for one track.
 
     models: optional {"drums": model, "velocity": VelocityModel, "bass": model}
@@ -104,18 +104,24 @@ def make_parts(style, key, bars, seed, bpm=None, rules_only=False, log=print, sc
         models = models or {}
         if "drums" not in models:
             log("loading the drum model...")
-        drum_model = models.get("drums") or load_model(DEFAULT_MODEL, "cpu")
-        velocity = models.get("velocity") or VelocityModel.load(DEFAULT_STATS)
-        drums, info = generate(drum_model, velocity, style, bars, 4, bpm, seed, lock=LOCK.get(style, ("kick",)))
-        bpm = info["bpm"]
-        log(f"drums: {info['hits']} hits in {info['seconds']}s")
-        if "bass" not in models:
+        if "drums" in need:
+            drum_model = models.get("drums") or load_model(DEFAULT_MODEL, "cpu")
+            velocity = models.get("velocity") or VelocityModel.load(DEFAULT_STATS)
+            drums, info = generate(drum_model, velocity, style, bars, 4, bpm, seed, lock=LOCK.get(style, ("kick",)))
+            bpm = info["bpm"]
+            log(f"drums: {info['hits']} hits in {info['seconds']}s")
             del drum_model
-            log("loading the bass model...")
-        bass_model = models.get("bass") or load_model(BASE_MODEL, "cpu")
-        track, binfo = generate_bass(bass_model, drums, style, key, scale, seed=seed)
-        bass = _single_track(track, bpm)
-        log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
+        else:                    # left out: rule drums, only to shape the automation
+            drums, bpm = rule_section(style, seed, 0, bars, bpm)
+        if "bass" in need:
+            if "bass" not in models:
+                log("loading the bass model...")
+            bass_model = models.get("bass") or load_model(BASE_MODEL, "cpu")
+            track, binfo = generate_bass(bass_model, drums, style, key, scale, seed=seed)
+            bass = _single_track(track, bpm)
+            log(f"bass: {binfo['notes']} notes in {binfo['seconds']}s")
+        else:
+            bass = bassline(style, key, bars, bpm, seed, scale)
     pads = pad(style, key, bars, bpm, seed, scale, harmony=harmony)
     stabs = stab(style, key, pads, bars, bpm, seed + 7, scale)
     # follow=False: the caller lays the bass under other pads (songs) and follows those itself
@@ -203,47 +209,64 @@ def build_script(style, key, bars, bpm, files: dict, energy, seed, kit="", name_
     return ops
 
 
+def check_parts(parts) -> tuple:
+    """The parts to keep (all by default), validated."""
+    if not parts:
+        return PARTS
+    unknown = set(parts) - set(PARTS)
+    if unknown or not parts:
+        raise ValueError(f"parts must be among {PARTS}, got {sorted(unknown)}")
+    return tuple(p for p in PARTS if p in parts)
+
+
 def write_arrangement(style, key, bars, seed, out_root: Path, bpm=None, rules_only=False, scale=None,
-                      kit="", models=None, log=print, profile=None, groove=None, harmony=None) -> dict:
+                      kit="", models=None, log=print, profile=None, groove=None, harmony=None, parts=None) -> dict:
     """Generate the parts, write their MIDI files and the session script. Returns paths and info.
-    groove: a template from analysis/groove.py applied to the drums (the kick stays on the grid)."""
-    parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models, harmony)
+    groove: a template from analysis/groove.py applied to the drums (the kick stays on the grid).
+    parts: which parts to keep (default all); the drums still shape the automation when left out."""
+    keep = check_parts(parts)
+    parts, bpm = make_parts(style, key, bars, seed, bpm, rules_only, log, scale, models, harmony, need=keep)
     if groove:
         from analysis.groove import apply
         apply(parts["drums"], groove, skip_pitches=(35, 36))
     scale = scale or STYLE_SCALE[style]
     out = out_root / f"{style}_{key.replace('#', 's')}_{scale}_{bpm}bpm_{seed:03d}"
     out.mkdir(parents=True, exist_ok=True)
+    energy = energy_per_bar(score_notes(parts["drums"]), bars)
+    parts = {p: s for p, s in parts.items() if p in keep}
     files = {}
     for part, score in parts.items():
         path = out / f"{part}.mid"
         score.dump_midi(path)
         files[part] = path.name
-    energy = energy_per_bar(score_notes(parts["drums"]), bars)
     ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
     script = out / "session.txt"
     secs = sections(energy)
-    script.write_text(script_header(style, key, scale, bpm, bars, seed, secs) + L.to_text(ops), encoding="utf-8")
+    script.write_text(script_header(style, key, scale, bpm, bars, seed, secs, keep) + L.to_text(ops), encoding="utf-8")
     from render_audio import render, write_wav
     write_wav(render(list(parts.values())), out / "preview.wav")
     return {"dir": str(out), "script": str(script), "files": files, "bpm": bpm, "scale": scale,
-            "sections": [s["kind"] for s in secs], "preview": str(out / "preview.wav")}
+            "sections": [s["kind"] for s in secs], "preview": str(out / "preview.wav"), "parts": list(keep)}
 
 
 HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, (\d+) bars, seed (\d+)")
 
 
-def script_header(style, key, scale, bpm, bars, seed, secs) -> str:
-    """First lines of session.txt; rescript() reads the first one back with HEADER."""
+def script_header(style, key, scale, bpm, bars, seed, secs, keep=PARTS) -> str:
+    """First lines of session.txt; rescript() reads them back (HEADER, then the parts)."""
     return (f"# {style} in {key} {scale}, {bpm} BPM, {bars} bars, seed {seed}\n"
-            f"# sections: {', '.join(s['kind'] for s in secs)}\n")
+            f"# sections: {', '.join(s['kind'] for s in secs)}\n"
+            f"# parts: {', '.join(keep)}\n")
 
 
 def rescript(folder: Path, kit: str = "", profile=None) -> Path:
     """Rewrite session.txt of an earlier arrangement from its MIDI files (e.g. after
     changing CHAINS or the automation), without running the models again."""
     script = Path(folder) / "session.txt"
-    m = HEADER.match(script.read_text(encoding="utf-8").splitlines()[0])
+    lines = script.read_text(encoding="utf-8").splitlines()
+    m = HEADER.match(lines[0])
+    keep = next((tuple(p.strip() for p in ln[len("# parts:"):].split(",")) for ln in lines[1:4]
+                 if ln.startswith("# parts:")), PARTS)            # older runs: all parts
     if not m:
         raise ValueError(f"{script} has no arrangement header")
     style, key, scale, bpm, bars, seed = m.groups()
@@ -253,14 +276,15 @@ def rescript(folder: Path, kit: str = "", profile=None) -> Path:
         pads = Score(str(folder / "pad.mid"))
         if (folder / "bass.mid").exists():         # older runs: the bass did not follow the chords
             follow_chords(Score(str(folder / "bass.mid")), pads, key).dump_midi(folder / "bass.mid")
-        if not (folder / "stab.mid").exists():     # older runs: no stab part
+        if "stab" in keep and not (folder / "stab.mid").exists():     # older runs: no stab part
             stab(style, key, pads, bars, bpm, seed + 7, scale).dump_midi(folder / "stab.mid")
     files = {p: f"{p}.mid" for p in PARTS if (folder / f"{p}.mid").exists()}
     from render_audio import render, write_wav
     write_wav(render([Score(str(folder / f)) for f in files.values()]), folder / "preview.wav")
-    energy = energy_per_bar(score_notes(Score(str(folder / files["drums"]))), bars)
+    energy = (energy_per_bar(score_notes(Score(str(folder / files["drums"]))), bars) if "drums" in files
+              else [1.0] * bars)
     ops = build_script(style, key, bars, bpm, files, energy, seed, kit, profile=profile)
-    script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy)) + L.to_text(ops),
+    script.write_text(script_header(style, key, scale, bpm, bars, seed, sections(energy), keep) + L.to_text(ops),
                       encoding="utf-8")
     return script
 

@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from symusic import Note, Score, Tempo, Track  # noqa: E402
 
-from arrange import CHAINS, DRUM_CHAIN, KITS, PARTS, automation_for, make_parts, score_notes  # noqa: E402
+from arrange import CHAINS, DRUM_CHAIN, KITS, PARTS, automation_for, check_parts, make_parts, score_notes  # noqa: E402
 from automation.curves import BEATS_PER_BAR, energy_per_bar, volume_fade  # noqa: E402
 from session import language as L  # noqa: E402
 from techno_bass import STYLE_SCALE, follow_chords  # noqa: E402
@@ -113,12 +113,12 @@ def build_up(score: Score, bars: int, roll_bars: int = 2) -> Score:
 
 
 def make_song(style, key, seed, bpm=None, rules_only=False, scale=None, models=None, log=print, form="classic",
-              harmony=None):
+              harmony=None, need=PARTS):
     """section -> part -> Score, and the tempo."""
     takes = {}
     for i, take in enumerate(sorted({t for _, _, t, _, _ in FORMS[form]})):
         takes[take], bpm = make_parts(style, key, 32, seed + i, bpm, rules_only, log, scale, models, harmony,
-                                      follow=False)
+                                      follow=False, need=need)
     song = {}
     first_groove = next(n for n, _, _, _, k in FORMS[form] if k == "groove")
     for i, (name, bars, take, first, kind) in enumerate(FORMS[form]):
@@ -232,11 +232,13 @@ def render_full(song: dict, bpm: float, form: str = "classic") -> Score:
 
 
 def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, scale=None, kit="",
-               models=None, log=print, profile=None, groove=None, form="classic", harmony=None) -> dict:
+               models=None, log=print, profile=None, groove=None, form="classic", harmony=None, parts=None) -> dict:
+    """parts: which parts to keep (default all); the drums still shape the automation when left out."""
+    keep = check_parts(parts)
     if form not in FORMS:
         raise ValueError(f"form must be one of {sorted(FORMS)}")
     SECTIONS = sections(form)
-    song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log, form, harmony)
+    song, bpm = make_song(style, key, seed, bpm, rules_only, scale, models, log, form, harmony, need=keep)
     if groove:
         from analysis.groove import apply
         for section in song.values():
@@ -248,11 +250,12 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
     files, all_drums, offset = {}, [], 0.0
     for name, bars in SECTIONS:
         files[name] = {}
+        all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
+        song[name] = {p: sc for p, sc in song[name].items() if p in keep}
         for part, score in song[name].items():
             path = out / f"{name.replace(' ', '_')}_{part}.mid"
             score.dump_midi(path)
             files[name][part] = path.name
-        all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
         offset += bars * BEATS_PER_BAR
     full = render_full(song, bpm, form)
     full.dump_midi(out / "full_song.mid")
@@ -261,11 +264,12 @@ def write_song(style, key, seed, out_root: Path, bpm=None, rules_only=False, sca
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
     ops = song_script(style, key, bpm, files, energy, seed, kit, profile, form)
     script = out / "song.txt"
-    header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}, form {form}\n"
+    header = (f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}, form {form}\n"
+              f"# parts: {', '.join(keep)}\n")
     script.write_text(header + L.to_text(ops), encoding="utf-8")
     return {"dir": str(out), "script": str(script), "bpm": bpm, "scale": scale,
             "sections": [n for n, _ in SECTIONS], "bars": sum(b for _, b in SECTIONS),
-            "preview": str(out / "full_song.wav"), "form": form}
+            "preview": str(out / "full_song.wav"), "form": form, "parts": list(keep)}
 
 
 SONG_HEADER = re.compile(r"# (\w+) in ([A-G]#?) (\w+), (\d+) BPM, song of \d+ sections, seed (\d+)(?:, form (\w+))?")
@@ -276,9 +280,14 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
     (e.g. with a learned automation profile or a groove), without running the models again."""
     folder = Path(folder)
     script = folder / "song.txt"
-    m = SONG_HEADER.match(script.read_text(encoding="utf-8").splitlines()[0])
+    lines = script.read_text(encoding="utf-8").splitlines()
+    m = SONG_HEADER.match(lines[0])
     if not m:
         raise ValueError(f"{script} has no song header")
+    # the parts chosen when the song was made (older songs: all of them)
+    keep = PARTS
+    if len(lines) > 1 and lines[1].startswith("# parts:"):
+        keep = tuple(p.strip() for p in lines[1][len("# parts:"):].split(","))
     style, key, scale, bpm, seed, form = m.groups()
     bpm, seed, form = int(bpm), int(seed), form or "classic"
     SECTIONS = sections(form)
@@ -296,18 +305,23 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
             # the bass follows the section's chords (idempotent; older songs did not)
             song[name]["bass"] = follow_chords(song[name]["bass"], song[name]["pad"], key)
             song[name]["bass"].dump_midi(folder / files[name]["bass"])
-        if kinds[name] == "groove" and "stab" not in song[name] and "pad" in song[name]:
+        if kinds[name] == "groove" and "stab" in keep and "stab" not in song[name] and "pad" in song[name]:
             # songs made before the stab part: add it from the section's pad
             s = stab(style, key, song[name]["pad"], bars, bpm, seed + i + 7, scale,
                      rest_bars=8 if name == first_groove else 0)
             path = folder / f"{name.replace(' ', '_')}_stab.mid"
             s.dump_midi(path)
             song[name]["stab"], files[name]["stab"] = s, path.name
-        if groove:
+        if groove and "drums" in song[name]:
             from analysis.groove import apply
             apply(song[name]["drums"], groove, skip_pitches=(35, 36))
             song[name]["drums"].dump_midi(folder / files[name]["drums"])
-        all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
+        if "drums" in song[name]:
+            all_drums += [{**n, "start": n["start"] + offset} for n in score_notes(song[name]["drums"])]
+        else:                 # a song made without drums: a kick per beat where the drums would be loud
+            loud = kinds[name] in ("groove", "drums")
+            all_drums += [{"pitch": 36, "start": offset + b, "duration": 0.25, "velocity": 100}
+                          for b in range(bars * BEATS_PER_BAR) if loud]
         offset += bars * BEATS_PER_BAR
     full = render_full(song, bpm, form)
     full.dump_midi(folder / "full_song.mid")
@@ -315,7 +329,8 @@ def resong(folder: Path, kit: str = "", profile=None, groove=None) -> Path:
     write_wav(render([full]), folder / "full_song.wav")
     energy = energy_per_bar(all_drums, sum(b for _, b in SECTIONS))
     ops = song_script(style, key, bpm, files, energy, seed, kit, profile, form)
-    header = f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}, form {form}\n"
+    header = (f"# {style} in {key} {scale}, {bpm} BPM, song of {len(SECTIONS)} sections, seed {seed}, form {form}\n"
+              f"# parts: {', '.join(keep)}\n")
     script.write_text(header + L.to_text(ops), encoding="utf-8")
     return script
 

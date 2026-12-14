@@ -274,7 +274,7 @@ class Generator:
                 models["bass"] = self.bass_model()
             info = write_arrangement(style, key, bars, seed, self.out_dir / "arrange", bpm, rules_only, scale,
                                      str(req.get("kit") or ""), models, log=lambda *_: None,
-                                     profile=self.profile(req), harmony=self.harmony(req))
+                                     profile=self.profile(req), harmony=self.harmony(req), parts=req.get("parts"))
         if req.get("ableton") or req.get("dry_run"):
             self._to_live(req, info, lambda live: send_arrangement(live, Path(info["script"]), log=lambda *_: None))
         info.update({"style": style, "key": key, "bars": bars, "seed": seed, "matched": req.get("matched")})
@@ -303,7 +303,8 @@ class Generator:
                 models["bass"] = self.bass_model()
             info = write_song(style, key, seed, self.out_dir / "songs", bpm, rules_only, scale,
                               str(req.get("kit") or ""), models, log=lambda *_: None,
-                              profile=self.profile(req), form=form, harmony=self.harmony(req))
+                              profile=self.profile(req), form=form, harmony=self.harmony(req),
+                              parts=req.get("parts"))
         if req.get("ableton") or req.get("dry_run"):
             from build_song import send_song
             self._to_live(req, info, lambda live: send_song(live, Path(info["script"]), bool(req.get("arrangement")),
