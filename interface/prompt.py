@@ -17,6 +17,7 @@ Descriptions (keywords -> generation parameters):
     "dark hypnotic track in F minor, 128 bpm, 32 bars"
     "tema industrial oscuro en Mi frigio a 140"
     "hard groove drums, loose and wild, 16 bars"
+    "canción hipnótica en Fa menor"            (a whole song as scenes: intro ... outro)
 
 Without track/clip, actions on clips use what is selected in Live.
 """
@@ -44,7 +45,9 @@ STEADY = ["steady", "estable", "tight", "simple", "straight", "recto", "sobrio",
 LOOSE = ["loose", "suelto", "swing", "human", "humano", "shuffle", "organic", "orgánico", "organico"]
 QUANTIZED = ["quantized", "cuantizado", "robotic", "robótico", "robotico", "grid", "rígido", "rigido"]
 DRUMS_WORDS = ["drums", "drum", "batería", "bateria", "beat", "ritmo", "percussion", "percusión"]
-TRACK_WORDS = ["track", "tema", "song", "canción", "cancion", "full", "completo", "arrange", "arreglo"]
+TRACK_WORDS = ["track", "tema", "full", "completo", "arrange", "arreglo"]
+SONG_WORDS = ["song", "canción", "cancion", "tema entero", "estructura", "structure", "scenes", "escenas",
+              "secciones", "sections", "with intro", "con intro"]
 
 
 class PromptError(ValueError):
@@ -195,7 +198,12 @@ def parse_prompt(text: str) -> dict:
         params["quantize"] = 1.0
     if m := re.search(r"\bseed\s+(\d+)", t):
         params["seed"] = int(m.group(1))
-    action = "drums" if _has(t, DRUMS_WORDS) and not _has(t, TRACK_WORDS) else "arrange"
+    if _has(t, SONG_WORDS):
+        action = "song"
+    elif _has(t, DRUMS_WORDS) and not _has(t, TRACK_WORDS):
+        action = "drums"
+    else:
+        action = "arrange"
     if not params and action == "arrange" and not _has(t, TRACK_WORDS):
         raise PromptError(f"did not understand {raw!r}; try e.g. 'dark hypnotic track in F minor, 128 bpm'")
     return {"action": action, "params": params}

@@ -13,6 +13,8 @@ Endpoints (POST bodies are JSON objects, every field optional unless noted):
                              lock (["kick"]), bass_key, ableton, drum_kit, dry_run, set_tempo
   POST /arrange              full track: style, key, scale, bars (8..32), bpm, seed, rules_only, kit,
                              ableton, dry_run
+  POST /song                 whole track as new scenes (intro .. outro): style, key, scale, bpm, seed,
+                             rules_only, kit, ableton, dry_run
   POST /analyze              als (path to a .als file) or, without it, the open set
   POST /vary                 track, clip (default: the selected clip), mode (vary|continue|fill|infill),
                              bars (continue), start_bar + end_bar (infill), lock_kick, seed, dry_run
@@ -154,6 +156,34 @@ class Generator:
             with self.client(req) as live:
                 info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
         info.update({"style": style, "key": key, "bars": bars, "seed": seed})
+        return info
+
+    def song(self, req: dict) -> dict:
+        """A whole track as new scenes (build_song.py)."""
+        from arrange import send_arrangement
+        from build_song import write_song
+        from techno_bass import parse_key
+        style = req.get("style", "hypnotic")
+        if style not in STYLES:
+            raise ValueError(f"style must be one of {sorted(STYLES)}")
+        key = str(req.get("key") or "F")
+        parse_key(key)
+        scale = req.get("scale")
+        if scale is not None and scale not in SCALES:
+            raise ValueError(f"scale must be one of {SCALES}")
+        bpm = _num(req, "bpm", None, 60, 200, int)
+        seed = int(req.get("seed", time.time_ns() % 100000))
+        rules_only = bool(req.get("rules_only"))
+        models = {"drums": self.model, "velocity": self.velocity}
+        with self.lock:
+            if not rules_only:
+                models["bass"] = self.bass_model()
+            info = write_song(style, key, seed, self.out_dir / "songs", bpm, rules_only, scale,
+                              str(req.get("kit") or ""), models, log=lambda *_: None)
+        if req.get("ableton") or req.get("dry_run"):
+            with self.client(req) as live:
+                info["ableton"] = send_arrangement(live, Path(info["script"]), log=lambda *_: None)
+        info.update({"style": style, "key": key, "seed": seed})
         return info
 
     # ------------------------------------------------------------ reading the set
@@ -320,6 +350,9 @@ class Generator:
             result = self.accompany({**{k: v for k, v in params.items() if v is not None}, **passthrough})
         elif action == "transpose":
             result = self.transpose({**params, **passthrough})
+        elif action == "song":
+            params.pop("bars", None)
+            result = self.song({**params, **passthrough})
         elif action == "drums":
             params.pop("key", None)
             params.pop("scale", None)
@@ -329,7 +362,7 @@ class Generator:
         return {"parsed": parsed, "result": result}
 
 
-ROUTES = {"/generate": "run", "/arrange": "arrange", "/analyze": "analyze", "/vary": "vary",
+ROUTES = {"/generate": "run", "/arrange": "arrange", "/song": "song", "/analyze": "analyze", "/vary": "vary",
           "/accompany": "accompany", "/transpose": "transpose", "/prompt": "prompt"}
 
 

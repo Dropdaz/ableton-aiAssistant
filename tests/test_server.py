@@ -123,3 +123,11 @@ def test_fill_and_infill_keep_the_rest_of_the_clip(live_server):
     assert code == 200, body
     assert post(url + "/vary", {"mode": "infill", "start_bar": 0, "end_bar": 9})[0] == 400
     assert song.tracks[0].clip_slots[0].clip.notes == original
+
+
+def test_song_endpoint_rules_only(live_server):
+    url, song = live_server
+    rows = len(song.scenes)
+    code, body = post(url + "/song", {"style": "hypnotic", "key": "G", "rules_only": True, "seed": 1, "ableton": True})
+    assert code == 200, body
+    assert len(song.scenes) == rows + 5 and body["result"]["bars"] == 112
