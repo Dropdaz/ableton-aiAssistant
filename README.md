@@ -142,6 +142,7 @@ The model and the logic live in a local server. Interfaces are thin, interchange
 ├── continue_clip.py         continue / vary a clip of the open set (or a MIDI file)
 ├── evaluate_techno.py       objective comparison of models
 ├── arrange.py               full track: drums + bass + pad, devices and automation
+├── musicai.py              single entry point: subcommands and `say "..."`
 ├── build_song.py            whole song as scenes: intro, groove A, breakdown, groove B, outro
 ├── analyze.py               set report from Live, a .als file or a MIDI file
 ├── run_session.py           send a session-language script to Live
@@ -214,6 +215,8 @@ python -m ableton.dev_console    # send raw commands by hand
 python analyze.py --live         # report of the open set (or --als "path\to\set.als")
 python arrange.py --style industrial --key E --ableton   # 32-bar track with devices and automation
 python build_song.py --style hypnotic --key F --ableton  # whole song as new scenes (intro ... outro)
+python musicai.py say "canción hipnótica en Fa menor"     # one entry point: any text prompt, straight into Live
+python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
 python dump_devices.py           # once: real parameter names of the native devices (throwaway set)
 ```
 
