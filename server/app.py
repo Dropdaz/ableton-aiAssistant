@@ -30,7 +30,6 @@ Results always go to NEW tracks or clips; the original material is only read.
 
 import argparse
 import json
-import math
 import sys
 import threading
 import time
@@ -67,8 +66,7 @@ def _num(req, key, default, lo, hi, cast=float):
     return v
 
 
-def style_for_tempo(bpm: float) -> str:
-    return "hypnotic" if bpm < 134 else "industrial" if bpm >= 145 else "hard_groove"
+from accompany import style_for_tempo  # noqa: E402,F401  (also used by the tests)
 
 
 class Generator:
@@ -369,14 +367,11 @@ class Generator:
         return out
 
     def accompany(self, req: dict) -> dict:
-        """A bassline or a pad for a clip of the set, in its key, on a NEW track."""
-        from arrange import part_ops, score_notes
-        from automation.curves import energy_per_bar
-        from continue_clip import loop_to, notes_to_score
+        """A bassline, a pad or stabs for a clip of the set, in its key, on a NEW track (accompany.py)."""
+        from arrange import part_ops
         from session import language as L
         from session.decoder import Decoder
         from techno_bass import parse_key
-        from techno_pad import pad
         part = req.get("part", "bass")
         if part not in ("bass", "pad", "stab"):
             raise ValueError("part must be bass, pad or stab")
@@ -394,34 +389,14 @@ class Generator:
         if style not in STYLES:
             raise ValueError(f"style must be one of {sorted(STYLES)}")
         loop_beats = (info["loop_end"] - info["loop_start"]) or info["length"]
-        bars = max(4, min(32, int(math.ceil(loop_beats / 4))))
-        from continue_clip import pitched_role
-        chords = None
-        if pitched_role(info["notes"], info["length"]) == "chords":
-            # a chord clip: the new part follows these chords (looped), not a progression of its own
-            chords = loop_to(notes_to_score(info["notes"], bpm, 4), loop_beats, bars * 4)
-            chords.tracks[0].name = "Pad"
-        source = loop_to(notes_to_score(info["notes"], bpm), loop_beats, bars * 4)
-        energy = energy_per_bar(score_notes(source), bars)
-        if chords is not None:
-            energy = [1.0] * bars                  # no drums to read the energy from: keep everything open
-        if part == "bass" and chords is not None:
-            from techno_bass import bassline, follow_chords
-            score = follow_chords(bassline(style, str(key), bars, bpm, seed, scale), chords, str(key))
-        elif part == "bass":
-            with self.lock:
-                tr, _ = generate_bass(self.bass_model(), source, style, str(key), scale,
-                                      seed_bars=min(2, bars - 1), seed=seed)
-            score = Score(480)
-            score.tempos.append(Tempo(0, float(bpm)))
-            score.tracks.append(tr)
-        elif part == "stab":
-            from techno_stab import stab
-            if chords is None:
-                chords = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
-            score = stab(style, str(key), chords, bars, bpm, seed, scale, rest_bars=0)
-        else:
-            score = pad(style, str(key), bars, bpm, seed, scale, harmony=self.harmony(req))
+        from accompany import make_part
+
+        def bass_model():
+            return self.bass_model()
+        with self.lock:
+            score, energy, bars, follows = make_part(
+                [n for n in info["notes"] if not n.get("mute")], info["length"], loop_beats, bpm, part, str(key),
+                scale, style, seed, bass_model, harmony=self.harmony(req))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"track{track}_clip{clip}_{part}_{str(key).replace('#', 's')}_{seed:05d}.mid"
         score.dump_midi(path)
@@ -431,7 +406,7 @@ class Generator:
             dec = Decoder(live, base_dir=path.parent, strict=False, log=lambda *_: None)
             result = dec.run(ops)
         return {"file": str(path), "key": key, "scale": scale, "style": style, "bars": bars,
-                "follows": "the clip's chords" if chords is not None and part != "pad" else None,
+                "follows": "the clip's chords" if follows else None,
                 "ableton": result[part], "warnings": dec.warnings, "script": L.to_text(ops)}
 
     def transpose(self, req: dict) -> dict:

@@ -1,4 +1,5 @@
 import importlib
+from pathlib import Path
 
 import pytest
 
@@ -63,3 +64,19 @@ def test_latest_lists_newest_results(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(musicai, "ROOT", tmp_path)
     folders = musicai.latest([])
     assert [f.name for f in folders] == ["new", "old"]
+
+
+def test_accompany_offline_from_a_set(tmp_path, monkeypatch):
+    import accompany
+    live_set = {"source": "x.als", "tempo": 128.0, "tracks": [{
+        "index": 0, "name": "Keys", "kind": "midi", "devices": [], "nested_devices": [], "drum_rack": False,
+        "audio_clips": 0, "automation": [],
+        "clips": [{"name": "chords", "where": "session", "slot": 0, "length": 16.0, "notes":
+                   [{"pitch": p, "start": 0.0, "duration": 8.0, "velocity": 90, "mute": False} for p in (53, 56, 60)]
+                   + [{"pitch": p, "start": 8.0, "duration": 8.0, "velocity": 90, "mute": False} for p in (49, 53, 56)]}]}]}
+    import analysis.als_parser
+    monkeypatch.setattr(analysis.als_parser, "read_als", lambda path: live_set)
+    r = accompany.main(["--als", "x.als", "--track", "keys", "--part", "bass", "--key", "F", "--scale", "minor",
+                        "--style", "hypnotic", "--out-dir", str(tmp_path)])
+    out = Path(r["dir"])
+    assert r["follows"] and {p.name for p in out.iterdir()} == {"bass.mid", "source.mid", "preview.wav"}

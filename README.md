@@ -159,6 +159,7 @@ Everything here reads your sets and never writes to them.
 ├── generate_techno.py       style + tempo → techno drum .mid (optionally into Live)
 ├── generate_bass.py         drums + key → bassline locked to them
 ├── continue_clip.py         continue / vary / fill / infill a clip of the open set (or a MIDI file)
+├── accompany.py             bass / pad / stabs for a clip (server, or offline from a .als)
 ├── arrange.py               32-bar track: drums + bass + pad, devices and automation
 ├── build_song.py            whole song: intro, grooves, breakdown, outro (scenes or Arrangement)
 ├── render_audio.py          WAV previews with a small built-in synth
@@ -241,6 +242,7 @@ python musicai.py learn "My Song Project/My Song.als"   # only the automation ha
 python musicai.py harmony --als "My Song Project/My Song.als"   # your chord habits, for the pads
 python musicai.py groove --midi beat.mid                  # groove template; then arrange/song --groove generated/groove.json
 python musicai.py render generated/songs/<song>/full_song.mid   # WAV preview, no Live needed
+python musicai.py accompany --als "My Song Project/My Song.als" --track Keys --part bass   # offline, set only read
 python musicai.py doctor                                  # check the installation and the link to Live
 python musicai.py latest --play                           # the newest results; opens the last preview
 python musicai.py --help                                  # every command (drums, bass, arrange, song, clip, analyze...)
