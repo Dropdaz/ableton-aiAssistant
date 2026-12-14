@@ -67,10 +67,16 @@ def bassline(style: str, key: str, bars: int, bpm: float, seed: int = 0, scale: 
         base = bar * 16
         if style == "hypnotic":
             note = root if (bar // 4) % 2 == 0 else rng.choice([root, fifth - 12 if fifth - 12 >= BASS_RANGE[0] else root])
+            # every second bar ends with a small turn (7th below or 3rd), so the line breathes
+            seventh = root + degrees[6] - 12
+            turn = rng.choice([seventh if seventh >= BASS_RANGE[0] else root + degrees[6], root + degrees[2]]) \
+                if bar % 2 == 1 and rng.random() < 0.75 else None
             for s in range(16):
                 if s % 4 == 0 and rng.random() < 0.8:
                     continue                                 # leave room for the kick
                 pitch = note + 12 if s % 8 == 6 and rng.random() < 0.5 else note
+                if turn is not None and s in (13, 14):
+                    pitch = turn
                 add(base + s, pitch, 0.8, 90 if s % 2 else 105)
         elif style == "hard_groove":
             for beat in range(4):
